@@ -56,7 +56,7 @@ object PlaylistRepository {
         )
 
     @Throws(Exception::class)
-    fun downloadChannels(source: PlaylistSource): List<TvChannel> {
+    fun downloadChannels(source: PlaylistSource, settings: es.tarrasquero.iptvandroidtv.PlaybackSettings = es.tarrasquero.iptvandroidtv.PlaybackSettings()): List<TvChannel> {
         val parsedUrl = URL(source.url)
         require(parsedUrl.protocol == "http" || parsedUrl.protocol == "https") {
             "La dirección debe comenzar por http:// o https://"
@@ -93,7 +93,9 @@ object PlaylistRepository {
             if (!text.contains("#EXTM3U", ignoreCase = true)) {
                 throw IllegalArgumentException("La dirección no parece contener una lista M3U válida")
             }
-            return M3uParser.parse(text)
+            return M3uParser.parse(text).map { channel ->
+                channel.copy(url = AceStreamUrl.resolve(channel.url, settings))
+            }
         } finally {
             connection.disconnect()
         }
