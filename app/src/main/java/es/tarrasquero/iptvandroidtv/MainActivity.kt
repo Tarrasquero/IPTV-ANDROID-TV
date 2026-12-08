@@ -37,6 +37,7 @@ import androidx.compose.ui.unit.dp
 import es.tarrasquero.iptvandroidtv.data.PlaylistRepository
 import es.tarrasquero.iptvandroidtv.data.PlaylistSource
 import es.tarrasquero.iptvandroidtv.data.TvChannel
+import es.tarrasquero.iptvandroidtv.tv.IptvChannelStore
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -85,13 +86,21 @@ private fun IptvHome() {
                 }
             }
             val merged = PlaylistRepository.mergeChannels(groups)
+            var publishedCount: Int? = null
+            if (merged.isNotEmpty()) {
+                try {
+                    publishedCount = IptvChannelStore.sync(context, merged)
+                } catch (exception: Exception) {
+                    errors += "Live Channels: ${exception.message ?: "no se pudieron publicar los canales"}"
+                }
+            }
             mainHandler.post {
                 channelCount = merged.size
                 loading = false
                 status = if (errors.isEmpty()) {
-                    "Actualización completada."
+                    "Actualización completada: ${publishedCount ?: 0} canales publicados en Live Channels."
                 } else {
-                    "Se han cargado ${merged.size} canales. Errores: ${errors.joinToString(" | ")}"
+                    "Importados ${merged.size}; publicados ${publishedCount ?: 0}. Avisos: ${errors.joinToString(" | ")}"
                 }
             }
         }.start()
