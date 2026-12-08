@@ -96,7 +96,7 @@ private fun PlaybackSettingsScreen() {
             )
 
             Text("Registro de reproducción", style = MaterialTheme.typography.titleLarge)
-            Text("Se guardan errores de red, selección de pista, códec y decodificación.")
+            Text("Se guardan estados del motor, sintonización, conexión de vídeo y errores de reproducción.")
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button(onClick = { logs = PlaybackLog.read(context) }) { Text("Actualizar") }
                 Button(onClick = { PlaybackLog.clear(context); logs = "" }) { Text("Borrar registro") }
