@@ -47,7 +47,7 @@ class IptvTvInputService : TvInputService() {
 
         init {
             PlaybackLog.add(this@IptvTvInputService, "INFO", TAG,
-                "Sesión creada; búfer=\${settings.bufferProfile}, fallback=\${settings.decoderFallback}")
+                "Sesión creada; búfer=${settings.bufferProfile}, fallback=${settings.decoderFallback}")
             player.addListener(object : Player.Listener {
                 override fun onPlaybackStateChanged(playbackState: Int) {
                     val state = when (playbackState) {
@@ -62,7 +62,7 @@ class IptvTvInputService : TvInputService() {
                 }
 
                 override fun onPlayerError(error: PlaybackException) {
-                    val detail = "Error \${error.errorCodeName} (\${error.errorCode}): \${error.message}"
+                    val detail = "Error ${error.errorCodeName} (${error.errorCode}): ${error.message}"
                     PlaybackLog.add(this@IptvTvInputService, "ERROR", TAG, detail)
                     android.util.Log.e(TAG, detail, error)
                     notifyVideoUnavailable(TvInputManager.VIDEO_UNAVAILABLE_REASON_UNKNOWN)
@@ -92,7 +92,7 @@ class IptvTvInputService : TvInputService() {
                 else -> null
             }
             PlaybackLog.add(this@IptvTvInputService, "INFO", TAG,
-                "Sintonizando canal=\${channelId}, protocolo=\${Uri.parse(cleanUrl).scheme}, mime=\${mimeType ?: "automático"}")
+                "Sintonizando canal=${channelId}, protocolo=${Uri.parse(cleanUrl).scheme}, mime=${mimeType ?: "automático"}")
 
             player.stop()
             player.clearMediaItems()
