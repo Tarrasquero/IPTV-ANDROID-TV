@@ -127,10 +127,10 @@ private fun IptvHome() {
         Thread {
             try {
                 val programmes = EpgRepository.readProgrammes(context, epgSources.toList())
-                val count = IptvEpgStore.sync(context, channels.toList(), programmes)
+                val report = IptvEpgStore.sync(context, channels.toList(), programmes)
                 mainHandler.post {
                     epgLoading = false
-                    epgStatus = "EPG actualizada: $count programas publicados. Canales vinculados por tvg-id."
+                    epgStatus = "EPG: ${report.insertedProgrammes} programas publicados en ${report.matchedChannels} canales. Sin coincidencia tvg-id: ${report.unmatchedChannels}. Comprueba los tvg-id de esos canales."
                 }
             } catch (e: Exception) {
                 mainHandler.post {
