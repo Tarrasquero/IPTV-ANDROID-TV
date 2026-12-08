@@ -168,6 +168,7 @@ private fun IptvHome() {
                 Button(onClick = { screen = 0 }) { Text("Listas") }
                 Button(onClick = { screen = 1 }) { Text("Canales") }
                 Button(onClick = { screen = 2 }) { Text("EPG") }
+                Button(onClick = { context.startActivity(Intent(context, SettingsActivity::class.java)) }) { Text("Configuración") }
             }
             when (screen) {
                 0 -> {
