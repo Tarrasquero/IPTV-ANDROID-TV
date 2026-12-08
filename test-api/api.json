@@ -1,0 +1,10 @@
+{
+  "name": "IPTV Android TV Test API",
+  "version": "1.0",
+  "status": "ok",
+  "playlists": [
+    {"id": "demo-a", "name": "Lista de prueba A", "url": "lista1.m3u", "channels": 3},
+    {"id": "demo-b", "name": "Lista de prueba B", "url": "lista2.m3u", "channels": 2}
+  ],
+  "features": ["m3u", "multiple-sources", "tvg-id", "group-title", "json"]
+}
