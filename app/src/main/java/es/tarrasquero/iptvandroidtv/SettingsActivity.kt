@@ -1,0 +1,114 @@
+package es.tarrasquero.iptvandroidtv
+
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+
+class SettingsActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        setContent { MaterialTheme { PlaybackSettingsScreen() } }
+    }
+}
+
+@Composable
+private fun PlaybackSettingsScreen() {
+    val context = LocalContext.current
+    var settings by remember { mutableStateOf(PlaybackSettings.load(context)) }
+    var logs by remember { mutableStateOf(PlaybackLog.read(context)) }
+
+    fun update(next: PlaybackSettings) {
+        settings = next
+        PlaybackSettings.save(context, next)
+    }
+
+    Surface(Modifier.fillMaxSize()) {
+        Column(
+            Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            Text("Configuración del reproductor", style = MaterialTheme.typography.headlineMedium)
+            Text("Motor: AndroidX Media3 / ExoPlayer", style = MaterialTheme.typography.bodyMedium)
+
+            Text("Búfer", style = MaterialTheme.typography.titleLarge)
+            Text("Ajusta el tiempo de precarga. Un búfer mayor puede ayudar con conexiones inestables, pero tarda más en iniciar.")
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf("low" to "Bajo", "normal" to "Normal", "high" to "Alto").forEach { (key, label) ->
+                    Button(onClick = { update(settings.copy(bufferProfile = key)) }) {
+                        Text(if (settings.bufferProfile == key) "✓ $label" else label)
+                    }
+                }
+            }
+
+            Text("Decodificación", style = MaterialTheme.typography.titleLarge)
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                Column(Modifier.weight(1f)) {
+                    Text("Compatibilidad de decodificadores")
+                    Text("Permite probar otro decodificador si el principal falla.", style = MaterialTheme.typography.bodySmall)
+                }
+                Switch(settings.decoderFallback, onCheckedChange = {
+                    update(settings.copy(decoderFallback = it))
+                })
+            }
+
+            Text("Códec de vídeo preferido", style = MaterialTheme.typography.titleMedium)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf("auto" to "Automático", "h264" to "H.264", "hevc" to "HEVC").forEach { (key, label) ->
+                    Button(onClick = { update(settings.copy(preferredVideo = key)) }) {
+                        Text(if (settings.preferredVideo == key) "✓ $label" else label)
+                    }
+                }
+            }
+            Text("Códec de audio preferido", style = MaterialTheme.typography.titleMedium)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf("auto" to "Automático", "aac" to "AAC", "ac3" to "AC3").forEach { (key, label) ->
+                    Button(onClick = { update(settings.copy(preferredAudio = key)) }) {
+                        Text(if (settings.preferredAudio == key) "✓ $label" else label)
+                    }
+                }
+            }
+
+            Text("Identificación HTTP", style = MaterialTheme.typography.titleLarge)
+            Text("El User-Agent puede ser necesario en algunos servidores IPTV.")
+            androidx.compose.material3.OutlinedTextField(
+                value = settings.userAgent,
+                onValueChange = { update(settings.copy(userAgent = it)) },
+                modifier = Modifier.fillMaxWidth(),
+                label = { Text("User-Agent") },
+                singleLine = true
+            )
+
+            Text("Registro de reproducción", style = MaterialTheme.typography.titleLarge)
+            Text("Se guardan errores de red, selección de pista, códec y decodificación.")
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(onClick = { logs = PlaybackLog.read(context) }) { Text("Actualizar") }
+                Button(onClick = { PlaybackLog.clear(context); logs = "" }) { Text("Borrar registro") }
+            }
+            Surface(color = MaterialTheme.colorScheme.surfaceVariant, modifier = Modifier.fillMaxWidth()) {
+                Text(
+                    logs.ifBlank { "Todavía no hay incidencias registradas." },
+                    Modifier.padding(12.dp),
+                    style = MaterialTheme.typography.bodySmall
+                )
+            }
+            Text("Los cambios se aplican al iniciar el siguiente canal.", style = MaterialTheme.typography.bodySmall)
+        }
+    }
+}
