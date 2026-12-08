@@ -93,7 +93,7 @@ private fun IptvHome() {
             val groups = mutableListOf<List<TvChannel>>()
             val errors = mutableListOf<String>()
             active.forEach { source ->
-                try { groups += PlaylistRepository.downloadChannels(source) }
+                try { groups += PlaylistRepository.downloadChannels(source, PlaybackSettings.load(context)) }
                 catch (e: Exception) { errors += "${source.name}: ${e.message ?: "error de descarga"}" }
             }
             val merged = EpgRepository.applyOverrides(context, PlaylistRepository.mergeChannels(groups))
