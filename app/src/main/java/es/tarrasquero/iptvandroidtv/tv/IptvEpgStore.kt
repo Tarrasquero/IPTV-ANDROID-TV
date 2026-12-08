@@ -7,10 +7,16 @@ import android.media.tv.TvInputManager
 import es.tarrasquero.iptvandroidtv.data.EpgProgramme
 import es.tarrasquero.iptvandroidtv.data.TvChannel
 
+data class EpgSyncResult(
+    val insertedProgrammes: Int,
+    val matchedChannels: Int,
+    val unmatchedChannels: Int
+)
+
 object IptvEpgStore {
     private const val OWN_MARKER = "iptv-android-tv-xmltv"
 
-    fun sync(context: Context, channels: List<TvChannel>, programmes: List<EpgProgramme>): Int {
+    fun sync(context: Context, channels: List<TvChannel>, programmes: List<EpgProgramme>): EpgSyncResult {
         val manager = context.getSystemService(TvInputManager::class.java)
             ?: throw IllegalStateException("Android TV no ofrece TvInputManager")
         val input = manager.tvInputList.firstOrNull {
@@ -28,24 +34,22 @@ object IptvEpgStore {
             val idCol = cursor.getColumnIndexOrThrow(TvContract.Channels._ID)
             val dataCol = cursor.getColumnIndexOrThrow(TvContract.Channels.COLUMN_INTERNAL_PROVIDER_DATA)
             while (cursor.moveToNext()) {
-                val url = cursor.getBlob(dataCol)?.toString(Charsets.UTF_8).orEmpty()
+                val url = cursor.getBlob(dataCol)?.toString(Charsets.UTF_8)?.trim().orEmpty()
                 if (url.isNotBlank()) channelRows[url] = cursor.getLong(idCol)
             }
         }
 
+        val now = System.currentTimeMillis()
         var inserted = 0
-        channels.forEach { channel ->
-            val channelId = channelRows[channel.url] ?: return@forEach
-            val xmltvId = channel.tvgId?.trim().orEmpty()
-            if (xmltvId.isBlank()) return@forEach
-            val matching = programmes.asSequence()
-                .filter { it.channelId == xmltvId }
-                .filter { it.endMillis > System.currentTimeMillis() }
-                .sortedBy { it.startMillis }
-                .take(500)
-                .toList()
+        var matchedChannels = 0
+        var unmatchedChannels = 0
 
+        channels.forEach { channel ->
+            val channelId = channelRows[channel.url.trim()] ?: return@forEach
             val programsUri = TvContract.buildProgramsUriForChannel(channelId)
+
+            // Borra únicamente programas importados por esta aplicación,
+            // incluso si el usuario ha quitado o cambiado el tvg-id del canal.
             val oldIds = mutableListOf<Long>()
             resolver.query(
                 programsUri,
@@ -61,6 +65,20 @@ object IptvEpgStore {
             }
             oldIds.forEach { resolver.delete(TvContract.buildProgramUri(it), null, null) }
 
+            val xmltvId = channel.tvgId?.trim()?.lowercase().orEmpty()
+            val matching = if (xmltvId.isBlank()) emptyList() else programmes.asSequence()
+                .filter { it.channelId.trim().lowercase() == xmltvId }
+                .filter { it.endMillis > now }
+                .sortedBy { it.startMillis }
+                .take(500)
+                .toList()
+
+            if (matching.isEmpty()) {
+                unmatchedChannels++
+                return@forEach
+            }
+            matchedChannels++
+
             matching.forEach { programme ->
                 val values = ContentValues().apply {
                     put(TvContract.Programs.COLUMN_CHANNEL_ID, channelId)
@@ -69,12 +87,14 @@ object IptvEpgStore {
                     put(TvContract.Programs.COLUMN_LONG_DESCRIPTION, programme.description)
                     put(TvContract.Programs.COLUMN_START_TIME_UTC_MILLIS, programme.startMillis)
                     put(TvContract.Programs.COLUMN_END_TIME_UTC_MILLIS, programme.endMillis)
-                    put(TvContract.Programs.COLUMN_INTERNAL_PROVIDER_DATA,
-                        "$OWN_MARKER|${programme.channelId}|${programme.startMillis}".toByteArray(Charsets.UTF_8))
+                    put(
+                        TvContract.Programs.COLUMN_INTERNAL_PROVIDER_DATA,
+                        "$OWN_MARKER|${programme.channelId}|${programme.startMillis}".toByteArray(Charsets.UTF_8)
+                    )
                 }
                 if (resolver.insert(TvContract.Programs.CONTENT_URI, values) != null) inserted++
             }
         }
-        return inserted
+        return EpgSyncResult(inserted, matchedChannels, unmatchedChannels)
     }
 }
