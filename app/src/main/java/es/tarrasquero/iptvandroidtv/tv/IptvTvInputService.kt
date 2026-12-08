@@ -12,7 +12,7 @@ import androidx.media3.exoplayer.ExoPlayer
 class IptvTvInputService : TvInputService() {
     override fun onCreateSession(inputId: String): Session = IptvSession()
 
-    private inner class IptvSession : Session() {
+    private inner class IptvSession : Session(this@IptvTvInputService) {
         private val player = ExoPlayer.Builder(this@IptvTvInputService).build()
 
         init {
