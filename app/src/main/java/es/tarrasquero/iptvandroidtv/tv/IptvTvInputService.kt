@@ -9,6 +9,7 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
@@ -17,6 +18,7 @@ import androidx.media3.datasource.DefaultHttpDataSource
 import es.tarrasquero.iptvandroidtv.PlaybackLog
 import es.tarrasquero.iptvandroidtv.PlaybackSettings
 
+@OptIn(UnstableApi::class)
 class IptvTvInputService : TvInputService() {
     override fun onCreateSession(inputId: String): Session = IptvSession()
 
@@ -57,11 +59,6 @@ class IptvTvInputService : TvInputService() {
                     }
                     PlaybackLog.add(this@IptvTvInputService, "INFO", TAG, "Estado: $state")
                     if (playbackState == Player.STATE_READY) notifyVideoAvailable()
-                }
-
-                override fun onRenderedFirstFrame() {
-                    PlaybackLog.add(this@IptvTvInputService, "INFO", TAG, "Primer fotograma renderizado")
-                    notifyVideoAvailable()
                 }
 
                 override fun onPlayerError(error: PlaybackException) {
@@ -105,13 +102,13 @@ class IptvTvInputService : TvInputService() {
 
             val trackBuilder = player.trackSelectionParameters.buildUpon()
             when (settings.preferredVideo) {
-                "h264" -> trackBuilder.setPreferredVideoMimeTypes(listOf(MimeTypes.VIDEO_H264))
-                "hevc" -> trackBuilder.setPreferredVideoMimeTypes(listOf(MimeTypes.VIDEO_H265))
+                "h264" -> trackBuilder.setPreferredVideoMimeTypes(arrayOf(MimeTypes.VIDEO_H264))
+                "hevc" -> trackBuilder.setPreferredVideoMimeTypes(arrayOf(MimeTypes.VIDEO_H265))
                 else -> trackBuilder.setPreferredVideoMimeTypes(emptyList())
             }
             when (settings.preferredAudio) {
-                "aac" -> trackBuilder.setPreferredAudioMimeTypes(listOf(MimeTypes.AUDIO_AAC))
-                "ac3" -> trackBuilder.setPreferredAudioMimeTypes(listOf(MimeTypes.AUDIO_AC3))
+                "aac" -> trackBuilder.setPreferredAudioMimeTypes(arrayOf(MimeTypes.AUDIO_AAC))
+                "ac3" -> trackBuilder.setPreferredAudioMimeTypes(arrayOf(MimeTypes.AUDIO_AC3))
                 else -> trackBuilder.setPreferredAudioMimeTypes(emptyList())
             }
             player.trackSelectionParameters = trackBuilder.build()
