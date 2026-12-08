@@ -29,36 +29,46 @@ jobs:
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
-      - name: Build universal debug APK
+      - name: Build ARMv7 and universal APKs
         run: gradle clean assembleDebug
-      - name: Validate APK structure, manifest and signature
+      - name: Validate APKs for Android 11 ARMv7
         shell: bash
         run: |
           set -euo pipefail
-          APK="app/build/outputs/apk/debug/app-debug.apk"
-          test -s "$APK"
-          file "$APK"
-          unzip -t "$APK"
+          APK_DIR="app/build/outputs/apk/debug"
+          ARM_APK="$APK_DIR/app-armeabi-v7a-debug.apk"
+          UNIVERSAL_APK="$APK_DIR/app-universal-debug.apk"
+          test -s "$ARM_APK"
+          test -s "$UNIVERSAL_APK"
           BUILD_TOOLS="$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -n 1)"
-          "$BUILD_TOOLS/apksigner" verify --verbose --print-certs "$APK"
-          "$BUILD_TOOLS/aapt" dump badging "$APK" | tee /tmp/apk-badging.txt
-          grep -q "package: name='es.tarrasquero.iptvandroidtv'" /tmp/apk-badging.txt
-          grep -q "sdkVersion:'23'" /tmp/apk-badging.txt
-          sha256sum "$APK" | tee app/build/outputs/apk/debug/SHA256SUMS.txt
-      - name: Upload validated APK
+          for APK in "$ARM_APK" "$UNIVERSAL_APK"; do
+            echo "Validating $APK"
+            file "$APK"
+            unzip -t "$APK"
+            "$BUILD_TOOLS/apksigner" verify --verbose --print-certs "$APK"
+            "$BUILD_TOOLS/aapt" dump badging "$APK" | tee /tmp/badging.txt
+            grep -q "package: name='es.tarrasquero.iptvandroidtv'" /tmp/badging.txt
+            grep -q "sdkVersion:'23'" /tmp/badging.txt
+            grep -q "targetSdkVersion:'28'" /tmp/badging.txt
+          done
+          "$BUILD_TOOLS/aapt" dump badging "$ARM_APK" | grep -q "native-code: 'armeabi-v7a'"
+          sha256sum "$ARM_APK" "$UNIVERSAL_APK" | tee "$APK_DIR/SHA256SUMS.txt"
+      - name: Upload validated APKs
         uses: actions/upload-artifact@v4
         with:
-          name: IPTV-Android-TV-debug-validated
+          name: IPTV-Android-TV-Android11-ARMv7
           path: |
-            app/build/outputs/apk/debug/app-debug.apk
+            app/build/outputs/apk/debug/app-armeabi-v7a-debug.apk
+            app/build/outputs/apk/debug/app-universal-debug.apk
             app/build/outputs/apk/debug/SHA256SUMS.txt
           if-no-files-found: error
-      - name: Publish validated APK
+      - name: Publish validated APKs
         uses: softprops/action-gh-release@v2
         with:
           tag_name: apk-${{ github.run_number }}
-          name: IPTV Android TV - compilación ${{ github.run_number }}
+          name: IPTV Android TV - Android 11 ARMv7 - compilación ${{ github.run_number }}
           files: |
-            app/build/outputs/apk/debug/app-debug.apk
+            app/build/outputs/apk/debug/app-armeabi-v7a-debug.apk
+            app/build/outputs/apk/debug/app-universal-debug.apk
             app/build/outputs/apk/debug/SHA256SUMS.txt
           make_latest: true
