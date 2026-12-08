@@ -1,0 +1,200 @@
+package es.tarrasquero.iptvandroidtv.data
+
+import android.content.Context
+import android.net.Uri
+import android.util.Xml
+import org.json.JSONArray
+import org.json.JSONObject
+import org.xmlpull.v1.XmlPullParser
+import java.net.HttpURLConnection
+import java.net.URL
+import java.text.SimpleDateFormat
+import java.util.Locale
+import java.util.TimeZone
+import java.util.UUID
+
+data class EpgSource(
+    val id: String,
+    val name: String,
+    val location: String,
+    val isLocal: Boolean
+)
+
+data class EpgProgramme(
+    val channelId: String,
+    val title: String,
+    val description: String,
+    val startMillis: Long,
+    val endMillis: Long
+)
+
+data class ChannelOverride(val name: String, val tvgId: String)
+
+object EpgRepository {
+    private const val PREFS = "iptv_epg_store"
+    private const val SOURCES_KEY = "sources"
+    private const val OVERRIDES_KEY = "channel_overrides"
+    private const val MAX_XML_BYTES = 30 * 1024 * 1024
+
+    fun loadSources(context: Context): List<EpgSource> {
+        val raw = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .getString(SOURCES_KEY, null) ?: return emptyList()
+        return try {
+            val array = JSONArray(raw)
+            (0 until array.length()).mapNotNull { i ->
+                val item = array.optJSONObject(i) ?: return@mapNotNull null
+                EpgSource(
+                    item.optString("id"),
+                    item.optString("name"),
+                    item.optString("location"),
+                    item.optBoolean("local")
+                ).takeIf { it.id.isNotBlank() && it.location.isNotBlank() }
+            }
+        } catch (_: Exception) { emptyList() }
+    }
+
+    fun saveSources(context: Context, sources: List<EpgSource>) {
+        val array = JSONArray()
+        sources.forEach { source ->
+            array.put(JSONObject().apply {
+                put("id", source.id)
+                put("name", source.name)
+                put("location", source.location)
+                put("local", source.isLocal)
+            })
+        }
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .edit().putString(SOURCES_KEY, array.toString()).apply()
+    }
+
+    fun createUrlSource(name: String, url: String) = EpgSource(
+        UUID.randomUUID().toString(), name.ifBlank { "EPG por URL" }, url.trim(), false
+    )
+
+    fun createLocalSource(context: Context, uri: Uri, displayName: String): EpgSource {
+        context.contentResolver.takePersistableUriPermission(
+            uri,
+            android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION
+        )
+        return EpgSource(UUID.randomUUID().toString(), displayName, uri.toString(), true)
+    }
+
+    fun loadOverrides(context: Context): Map<String, ChannelOverride> {
+        val raw = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .getString(OVERRIDES_KEY, null) ?: return emptyMap()
+        return try {
+            val json = JSONObject(raw)
+            buildMap {
+                json.keys().forEach { key ->
+                    val item = json.optJSONObject(key) ?: return@forEach
+                    put(key, ChannelOverride(item.optString("name"), item.optString("tvgId")))
+                }
+            }
+        } catch (_: Exception) { emptyMap() }
+    }
+
+    fun saveOverride(context: Context, url: String, override: ChannelOverride) {
+        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val json = try { JSONObject(prefs.getString(OVERRIDES_KEY, "{}")) } catch (_: Exception) { JSONObject() }
+        json.put(url, JSONObject().apply {
+            put("name", override.name)
+            put("tvgId", override.tvgId)
+        })
+        prefs.edit().putString(OVERRIDES_KEY, json.toString()).apply()
+    }
+
+    fun applyOverrides(context: Context, channels: List<TvChannel>): List<TvChannel> {
+        val overrides = loadOverrides(context)
+        return channels.map { channel ->
+            val custom = overrides[channel.url] ?: return@map channel
+            channel.copy(
+                name = custom.name.ifBlank { channel.name },
+                tvgId = custom.tvgId.ifBlank { channel.tvgId }
+            )
+        }
+    }
+
+    @Throws(Exception::class)
+    fun readProgrammes(context: Context, sources: List<EpgSource>): List<EpgProgramme> {
+        val all = mutableListOf<EpgProgramme>()
+        val errors = mutableListOf<String>()
+        sources.forEach { source ->
+            try {
+                val programmes = if (source.isLocal) {
+                    context.contentResolver.openInputStream(Uri.parse(source.location))?.use {
+                        parseXmltv(it)
+                    } ?: throw IllegalStateException("No se pudo abrir el archivo")
+                } else {
+                    val connection = (URL(source.location).openConnection() as HttpURLConnection).apply {
+                        connectTimeout = 15000
+                        readTimeout = 25000
+                        instanceFollowRedirects = true
+                        setRequestProperty("User-Agent", "IPTV-Android-TV/0.5")
+                    }
+                    try {
+                        if (connection.responseCode !in 200..299) {
+                            throw IllegalStateException("HTTP ${connection.responseCode}")
+                        }
+                        connection.inputStream.use { parseXmltv(it) }
+                    } finally { connection.disconnect() }
+                }
+                all += programmes
+            } catch (e: Exception) {
+                errors += "${source.name}: ${e.message ?: "error leyendo EPG"}"
+            }
+        }
+        if (all.isEmpty() && errors.isNotEmpty()) throw IllegalStateException(errors.joinToString(" | "))
+        return all.distinctBy { "${it.channelId}|${it.startMillis}|${it.title}" }
+    }
+
+    private fun parseXmltv(input: java.io.InputStream): List<EpgProgramme> {
+        val parser = Xml.newPullParser()
+        parser.setInput(input, "UTF-8")
+        val result = mutableListOf<EpgProgramme>()
+        var event = parser.eventType
+        var channel = ""
+        var start = 0L
+        var end = 0L
+        var title = ""
+        var desc = ""
+        while (event != XmlPullParser.END_DOCUMENT) {
+            when (event) {
+                XmlPullParser.START_TAG -> when (parser.name) {
+                    "programme" -> {
+                        channel = parser.getAttributeValue(null, "channel").orEmpty()
+                        start = parseXmltvDate(parser.getAttributeValue(null, "start"))
+                        end = parseXmltvDate(parser.getAttributeValue(null, "stop"))
+                        title = ""
+                        desc = ""
+                    }
+                    "title" -> if (channel.isNotBlank()) title = parser.nextText().trim()
+                    "desc" -> if (channel.isNotBlank()) desc = parser.nextText().trim()
+                }
+                XmlPullParser.END_TAG -> if (parser.name == "programme") {
+                    if (channel.isNotBlank() && title.isNotBlank() && start > 0L && end > start) {
+                        result += EpgProgramme(channel, title, desc, start, end)
+                    }
+                    channel = ""
+                    if (result.size >= 30000) return result
+                }
+            }
+            event = parser.next()
+        }
+        return result
+    }
+
+    private fun parseXmltvDate(value: String?): Long {
+        if (value.isNullOrBlank()) return 0L
+        val formats = listOf("yyyyMMddHHmmss Z", "yyyyMMddHHmm Z", "yyyyMMddHHmmss")
+        for (format in formats) {
+            try {
+                val sdf = SimpleDateFormat(format, Locale.US).apply {
+                    isLenient = false
+                    timeZone = TimeZone.getTimeZone("UTC")
+                }
+                return sdf.parse(value.trim())?.time ?: continue
+            } catch (_: Exception) { }
+        }
+        return 0L
+    }
+}
