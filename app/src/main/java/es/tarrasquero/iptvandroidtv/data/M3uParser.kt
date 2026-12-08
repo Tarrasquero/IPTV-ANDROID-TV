@@ -1,7 +1,7 @@
 package es.tarrasquero.iptvandroidtv.data
 
 object M3uParser {
-    private val attributeRegex = Regex("""([\\w-]+)\\s*=\\s*"([^"]*)"""")
+    private val attributeRegex = Regex("""([\w-]+)\s*=\s*"([^"]*)"""")
 
     fun parse(content: String): List<TvChannel> {
         val channels = mutableListOf<TvChannel>()
