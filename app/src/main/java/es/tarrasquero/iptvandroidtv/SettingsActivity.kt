@@ -85,6 +85,17 @@ private fun PlaybackSettingsScreen() {
                 }
             }
 
+            Text("AceStream", style = MaterialTheme.typography.titleLarge)
+            Text("Proxy HTTP de tu servidor AceStream. Convierte enlaces acestream:// y hashes de 40 caracteres en una URL reproducible.", style = MaterialTheme.typography.bodySmall)
+            androidx.compose.material3.OutlinedTextField(
+                value = settings.aceStreamProxy,
+                onValueChange = { update(settings.copy(aceStreamProxy = it.trim().trimEnd('/'))) },
+                modifier = Modifier.fillMaxWidth(),
+                label = { Text("Dirección del proxy") },
+                placeholder = { Text("http://192.168.0.172:6878") },
+                singleLine = true
+            )
+
             Text("Identificación HTTP", style = MaterialTheme.typography.titleLarge)
             Text("El User-Agent puede ser necesario en algunos servidores IPTV.")
             androidx.compose.material3.OutlinedTextField(
