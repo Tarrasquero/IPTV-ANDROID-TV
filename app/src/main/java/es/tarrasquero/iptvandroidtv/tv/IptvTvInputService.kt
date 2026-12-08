@@ -37,7 +37,7 @@ class IptvTvInputService : TvInputService() {
             .setReadTimeoutMs(30000)
             .setAllowCrossProtocolRedirects(true)
             .setDefaultRequestProperties(mapOf("Accept" to "*/*", "Connection" to "keep-alive"))
-        private val mediaSourceFactory = DefaultMediaSourceFactory(this@IptvTvInputService, httpFactory)
+        private val mediaSourceFactory = DefaultMediaSourceFactory(httpFactory)
         private val renderersFactory = DefaultRenderersFactory(this@IptvTvInputService)
             .setEnableDecoderFallback(settings.decoderFallback)
         private val player = ExoPlayer.Builder(this@IptvTvInputService, renderersFactory)
@@ -102,14 +102,14 @@ class IptvTvInputService : TvInputService() {
 
             val trackBuilder = player.trackSelectionParameters.buildUpon()
             when (settings.preferredVideo) {
-                "h264" -> trackBuilder.setPreferredVideoMimeTypes(arrayOf(MimeTypes.VIDEO_H264))
-                "hevc" -> trackBuilder.setPreferredVideoMimeTypes(arrayOf(MimeTypes.VIDEO_H265))
-                else -> trackBuilder.setPreferredVideoMimeTypes(emptyArray())
+                "h264" -> trackBuilder.setPreferredVideoMimeType(MimeTypes.VIDEO_H264)
+                "hevc" -> trackBuilder.setPreferredVideoMimeType(MimeTypes.VIDEO_H265)
+                else -> Unit
             }
             when (settings.preferredAudio) {
-                "aac" -> trackBuilder.setPreferredAudioMimeTypes(arrayOf(MimeTypes.AUDIO_AAC))
-                "ac3" -> trackBuilder.setPreferredAudioMimeTypes(arrayOf(MimeTypes.AUDIO_AC3))
-                else -> trackBuilder.setPreferredAudioMimeTypes(emptyArray())
+                "aac" -> trackBuilder.setPreferredAudioMimeType(MimeTypes.AUDIO_AAC)
+                "ac3" -> trackBuilder.setPreferredAudioMimeType(MimeTypes.AUDIO_AC3)
+                else -> Unit
             }
             player.trackSelectionParameters = trackBuilder.build()
             player.setMediaItem(item)
