@@ -11,9 +11,24 @@ android {
         applicationId = "es.tarrasquero.iptvandroidtv"
         minSdk = 23
         targetSdk = 28
-        versionCode = 3
-        versionName = "0.3.0"
-        ndk { abiFilters += listOf("armeabi-v7a", "arm64-v8a") }
+        versionCode = 4
+        versionName = "0.4.0"
+        ndk { abiFilters += listOf("armeabi-v7a") }
+    }
+    // Emit a dedicated 32-bit ARM package for the Kaonmedia KSTB6130.
+    splits {
+        abi {
+            isEnable = true
+            reset()
+            include("armeabi-v7a")
+            isUniversalApk = true
+        }
+    }
+    buildTypes {
+        getByName("debug") {
+            isMinifyEnabled = false
+            isShrinkResources = false
+        }
     }
     buildFeatures { compose = true }
     compileOptions {
