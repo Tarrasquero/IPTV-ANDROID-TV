@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>IPTV Android TV · API de pruebas</title>
+<style>
+:root{color-scheme:dark;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;background:#101522;color:#f4f6fb}
+body{max-width:680px;margin:0 auto;padding:24px 18px 48px}h1{font-size:25px}p{color:#b9c3d6;line-height:1.5}
+.card{background:#1b2638;border:1px solid #33445f;border-radius:16px;padding:17px;margin:16px 0}
+a{color:#8fc5ff;overflow-wrap:anywhere}.url{font-size:13px;background:#0d1420;padding:10px;border-radius:8px;overflow-wrap:anywhere;margin:10px 0}
+button{border:0;border-radius:10px;padding:11px 14px;background:#3478d4;color:white;font-weight:600;margin:4px 4px 4px 0}
+small{color:#9eabc1}.status{color:#9ee6b0}
+</style></head>
+<body>
+<h1>IPTV Android TV — API de pruebas</h1>
+<p>Abre esta página desde el iPhone. Puedes comprobar las respuestas y copiar las direcciones de las listas para añadirlas a la aplicación.</p>
+<div class="card"><h2>1. Lista de prueba A</h2><p>3 canales de ejemplo, con nombres, grupos, logos y tvg-id.</p><div class="url" id="u1"></div><button onclick="copy('u1')">Copiar URL M3U</button><a id="l1">Abrir lista</a></div>
+<div class="card"><h2>2. Lista de prueba B</h2><p>2 canales adicionales para probar la combinación de varias fuentes.</p><div class="url" id="u2"></div><button onclick="copy('u2')">Copiar URL M3U</button><a id="l2">Abrir lista</a></div>
+<div class="card"><h2>3. Respuesta JSON</h2><p>Metadatos de esta API de prueba.</p><div class="url" id="u3"></div><button onclick="copy('u3')">Copiar URL JSON</button><a id="l3">Abrir JSON</a></div>
+<div class="card"><h2>Comprobación</h2><p id="status">Comprobando recursos…</p><button onclick="check()">Volver a comprobar</button></div>
+<p><small>Contenido ficticio para probar lectura y fusión M3U. No incluye canales de televisión reales. Los enlaces de vídeo son muestras públicas de reproducción.</small></p>
+<script>
+const base=new URL('.',location.href).href;
+const urls={u1:base+'lista1.m3u',u2:base+'lista2.m3u',u3:base+'api.json'};
+for(const id of Object.keys(urls)){document.getElementById(id).textContent=urls[id];}
+document.getElementById('l1').href=urls.u1;document.getElementById('l2').href=urls.u2;document.getElementById('l3').href=urls.u3;
+function copy(id){const value=document.getElementById(id).textContent;if(navigator.clipboard){navigator.clipboard.writeText(value).then(()=>alert('URL copiada'));}else{prompt('Copia esta URL',value);}}
+async function check(){const el=document.getElementById('status');el.textContent='Comprobando…';try{const results=await Promise.all(Object.values(urls).map(async u=>{const r=await fetch(u,{cache:'no-store'});if(!r.ok)throw new Error(r.status+' '+u);return r.text()}));el.innerHTML='<span class="status">Correcto: listas y JSON accesibles ('+results[0].split('#EXTINF').length+' segmentos de texto en lista A).</span>';}catch(e){el.textContent='No se pudo comprobar desde el navegador: '+e.message;}}
+check();
+</script></body></html>
