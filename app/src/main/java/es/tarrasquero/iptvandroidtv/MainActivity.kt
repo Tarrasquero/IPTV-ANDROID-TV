@@ -1,10 +1,15 @@
 package es.tarrasquero.iptvandroidtv
 
+import android.content.Intent
+import android.net.Uri
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -34,19 +39,19 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import es.tarrasquero.iptvandroidtv.data.ChannelOverride
+import es.tarrasquero.iptvandroidtv.data.EpgRepository
+import es.tarrasquero.iptvandroidtv.data.EpgSource
 import es.tarrasquero.iptvandroidtv.data.PlaylistRepository
 import es.tarrasquero.iptvandroidtv.data.PlaylistSource
 import es.tarrasquero.iptvandroidtv.data.TvChannel
 import es.tarrasquero.iptvandroidtv.tv.IptvChannelStore
+import es.tarrasquero.iptvandroidtv.tv.IptvEpgStore
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        setContent {
-            MaterialTheme {
-                IptvHome()
-            }
-        }
+        setContent { MaterialTheme { IptvHome() } }
     }
 }
 
@@ -55,142 +60,218 @@ private fun IptvHome() {
     val context = LocalContext.current
     val mainHandler = remember { Handler(Looper.getMainLooper()) }
     val sources = remember {
-        mutableStateListOf<PlaylistSource>().apply {
-            addAll(PlaylistRepository.loadSources(context))
-        }
+        mutableStateListOf<PlaylistSource>().apply { addAll(PlaylistRepository.loadSources(context)) }
     }
+    val epgSources = remember {
+        mutableStateListOf<EpgSource>().apply { addAll(EpgRepository.loadSources(context)) }
+    }
+    val channels = remember { mutableStateListOf<TvChannel>() }
+    var screen by remember { mutableStateOf(0) }
     var showAddDialog by remember { mutableStateOf(false) }
+    var showEpgUrlDialog by remember { mutableStateOf(false) }
+    var editingChannel by remember { mutableStateOf<TvChannel?>(null) }
     var loading by remember { mutableStateOf(false) }
+    var epgLoading by remember { mutableStateOf(false) }
     var channelCount by remember { mutableStateOf(0) }
     var status by remember { mutableStateOf("Añade una lista M3U para comenzar.") }
+    var epgStatus by remember { mutableStateOf("Añade una fuente XMLTV por URL o archivo local.") }
 
-    fun persist() = PlaylistRepository.saveSources(context, sources)
+    fun persistPlaylists() = PlaylistRepository.saveSources(context, sources)
+    fun persistEpg() = EpgRepository.saveSources(context, epgSources)
 
     fun refreshPlaylists() {
-        val activeSources = sources.filter { it.enabled }
-        if (activeSources.isEmpty()) {
+        val active = sources.filter { it.enabled }
+        if (active.isEmpty()) {
             status = "No hay listas activadas."
             channelCount = 0
+            channels.clear()
             return
         }
         loading = true
-        status = "Descargando ${activeSources.size} lista(s)..."
+        status = "Descargando ${active.size} lista(s)..."
         Thread {
             val groups = mutableListOf<List<TvChannel>>()
             val errors = mutableListOf<String>()
-            activeSources.forEach { source ->
-                try {
-                    groups += PlaylistRepository.downloadChannels(source)
-                } catch (exception: Exception) {
-                    errors += "${source.name}: ${exception.message ?: "error de descarga"}"
-                }
+            active.forEach { source ->
+                try { groups += PlaylistRepository.downloadChannels(source) }
+                catch (e: Exception) { errors += "${source.name}: ${e.message ?: "error de descarga"}" }
             }
-            val merged = PlaylistRepository.mergeChannels(groups)
-            var publishedCount: Int? = null
+            val merged = EpgRepository.applyOverrides(context, PlaylistRepository.mergeChannels(groups))
+            var published = 0
             if (merged.isNotEmpty()) {
-                try {
-                    publishedCount = IptvChannelStore.sync(context, merged)
-                } catch (exception: Exception) {
-                    errors += "Live Channels: ${exception.message ?: "no se pudieron publicar los canales"}"
-                }
+                try { published = IptvChannelStore.sync(context, merged) }
+                catch (e: Exception) { errors += "Live Channels: ${e.message ?: "error al publicar"}" }
             }
             mainHandler.post {
+                channels.clear()
+                channels.addAll(merged)
                 channelCount = merged.size
                 loading = false
-                status = if (errors.isEmpty()) {
-                    "Actualización completada: ${publishedCount ?: 0} canales publicados en Live Channels."
-                } else {
-                    "Importados ${merged.size}; publicados ${publishedCount ?: 0}. Avisos: ${errors.joinToString(" | ")}"
+                status = if (errors.isEmpty()) "Actualizados: $published canales publicados en Live Channels."
+                    else "Importados ${merged.size}; publicados $published. ${errors.joinToString(" | ")}"
+            }
+        }.start()
+    }
+
+    fun refreshEpg() {
+        if (channels.isEmpty()) {
+            epgStatus = "Primero importa las listas y canales IPTV."
+            return
+        }
+        if (epgSources.isEmpty()) {
+            epgStatus = "Añade una fuente XMLTV por URL o archivo local."
+            return
+        }
+        epgLoading = true
+        epgStatus = "Descargando y procesando la guía XMLTV..."
+        Thread {
+            try {
+                val programmes = EpgRepository.readProgrammes(context, epgSources.toList())
+                val count = IptvEpgStore.sync(context, channels.toList(), programmes)
+                mainHandler.post {
+                    epgLoading = false
+                    epgStatus = "EPG actualizada: $count programas publicados. Canales vinculados por tvg-id."
+                }
+            } catch (e: Exception) {
+                mainHandler.post {
+                    epgLoading = false
+                    epgStatus = "Error EPG: ${e.message ?: "no se pudo importar"}"
                 }
             }
         }.start()
     }
 
-    Surface(
-        modifier = Modifier.fillMaxSize(),
-        color = MaterialTheme.colorScheme.background
-    ) {
+    val localEpgPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri: Uri? ->
+        if (uri != null) {
+            try {
+                val name = uri.lastPathSegment?.substringAfterLast('/')?.substringBefore('?')
+                    ?.ifBlank { "EPG XMLTV local" } ?: "EPG XMLTV local"
+                val source = EpgRepository.createLocalSource(context, uri, name)
+                epgSources.add(source)
+                persistEpg()
+                epgStatus = "Archivo añadido. Pulsa «Actualizar EPG» para importarlo."
+            } catch (e: Exception) {
+                epgStatus = "No se pudo guardar el acceso al archivo: ${e.message}"
+            }
+        }
+    }
+
+    Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
         Column(
-            modifier = Modifier.fillMaxSize().padding(horizontal = 28.dp, vertical = 24.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
+            modifier = Modifier.fillMaxSize().padding(horizontal = 24.dp, vertical = 20.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Text("IPTV Android TV", style = MaterialTheme.typography.headlineLarge)
-            Text("Gestión de listas", style = MaterialTheme.typography.titleLarge)
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Button(onClick = { showAddDialog = true }) {
-                    Text("Añadir lista")
-                }
-                Button(onClick = { refreshPlaylists() }, enabled = !loading && sources.any { it.enabled }) {
-                    Text(if (loading) "Actualizando..." else "Actualizar")
-                }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(onClick = { screen = 0 }) { Text("Listas") }
+                Button(onClick = { screen = 1 }) { Text("Canales") }
+                Button(onClick = { screen = 2 }) { Text("EPG") }
             }
-
-            Card(modifier = Modifier.fillMaxWidth()) {
-                Column(modifier = Modifier.padding(16.dp)) {
-                    Text("Canales disponibles: $channelCount", style = MaterialTheme.typography.titleMedium)
-                    Text(status, style = MaterialTheme.typography.bodyMedium)
-                    Text(
-                        "Fuentes: ${sources.count { it.enabled }} activas de ${sources.size}",
-                        style = MaterialTheme.typography.bodySmall
-                    )
-                }
-            }
-
-            if (sources.isEmpty()) {
-                Text(
-                    "Todavía no has añadido ninguna lista. Pulsa «Añadir lista» e introduce la dirección M3U.",
-                    style = MaterialTheme.typography.bodyLarge
-                )
-            } else {
-                Text("Mis listas", style = MaterialTheme.typography.titleMedium)
-                LazyColumn(
-                    modifier = Modifier.fillMaxWidth().weight(1f),
-                    contentPadding = PaddingValues(bottom = 24.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    items(sources, key = { it.id }) { source ->
-                        Card(modifier = Modifier.fillMaxWidth()) {
-                            Column(modifier = Modifier.padding(14.dp)) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(source.name, style = MaterialTheme.typography.titleMedium)
-                                        Text(
-                                            source.url,
-                                            style = MaterialTheme.typography.bodySmall,
-                                            maxLines = 2
-                                        )
+            when (screen) {
+                0 -> {
+                    Text("Gestión de listas", style = MaterialTheme.typography.titleLarge)
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Button(onClick = { showAddDialog = true }) { Text("Añadir lista") }
+                        Button(onClick = { refreshPlaylists() }, enabled = !loading && sources.any { it.enabled }) {
+                            Text(if (loading) "Actualizando..." else "Actualizar listas")
+                        }
+                    }
+                    Card(Modifier.fillMaxWidth()) {
+                        Column(Modifier.padding(14.dp)) {
+                            Text("Canales disponibles: $channelCount")
+                            Text(status, style = MaterialTheme.typography.bodySmall)
+                            Text("Fuentes activas: ${sources.count { it.enabled }} de ${sources.size}",
+                                style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
+                    LazyColumn(
+                        modifier = Modifier.weight(1f),
+                        contentPadding = PaddingValues(bottom = 20.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        items(sources, key = { it.id }) { source ->
+                            Card(Modifier.fillMaxWidth()) {
+                                Column(Modifier.padding(12.dp)) {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Column(Modifier.weight(1f)) {
+                                            Text(source.name, style = MaterialTheme.typography.titleMedium)
+                                            Text(source.url, style = MaterialTheme.typography.bodySmall)
+                                        }
+                                        Switch(source.enabled, onCheckedChange = { enabled ->
+                                            val i = sources.indexOfFirst { it.id == source.id }
+                                            if (i >= 0) { sources[i] = source.copy(enabled = enabled); persistPlaylists() }
+                                        })
                                     }
-                                    Switch(
-                                        checked = source.enabled,
-                                        onCheckedChange = { enabled ->
-                                            val index = sources.indexOfFirst { it.id == source.id }
-                                            if (index >= 0) {
-                                                sources[index] = source.copy(enabled = enabled)
-                                                persist()
-                                            }
-                                        }
-                                    )
+                                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                                        TextButton(onClick = {
+                                            sources.removeAll { it.id == source.id }; persistPlaylists()
+                                        }) { Text("Eliminar") }
+                                    }
                                 }
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.End
-                                ) {
-                                    TextButton(onClick = {
-                                        val index = sources.indexOfFirst { it.id == source.id }
-                                        if (index >= 0) {
-                                            sources.removeAt(index)
-                                            persist()
-                                        }
-                                    }) {
-                                        Text("Eliminar")
+                            }
+                        }
+                    }
+                }
+                1 -> {
+                    Text("Editar canales y vincular la EPG", style = MaterialTheme.typography.titleLarge)
+                    Text("El nombre se muestra en la guía. El tvg-id debe coincidir exactamente con el id del canal XMLTV de Doble M.",
+                        style = MaterialTheme.typography.bodySmall)
+                    if (channels.isEmpty()) {
+                        Text("Importa primero tus listas desde la pestaña Listas y pulsa Actualizar.")
+                    } else {
+                        LazyColumn(
+                            modifier = Modifier.weight(1f),
+                            contentPadding = PaddingValues(bottom = 20.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            items(channels, key = { it.url }) { channel ->
+                                Card(Modifier.fillMaxWidth().clickable { editingChannel = channel }) {
+                                    Column(Modifier.padding(12.dp)) {
+                                        Text(channel.name, style = MaterialTheme.typography.titleMedium)
+                                        Text("tvg-id: ${channel.tvgId.orEmpty().ifBlank { "sin asignar" }}",
+                                            style = MaterialTheme.typography.bodySmall)
+                                        Text(channel.url, style = MaterialTheme.typography.bodySmall, maxLines = 1)
+                                        TextButton(onClick = { editingChannel = channel }) { Text("Editar nombre / tvg-id") }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                else -> {
+                    Text("Fuentes de guía electrónica (XMLTV)", style = MaterialTheme.typography.titleLarge)
+                    Text("Puedes combinar varias fuentes. La vinculación con cada canal se realiza mediante tvg-id.",
+                        style = MaterialTheme.typography.bodySmall)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(onClick = { showEpgUrlDialog = true }) { Text("Añadir URL") }
+                        Button(onClick = { localEpgPicker.launch(arrayOf("application/xml", "text/xml", "text/plain", "*/*")) }) {
+                            Text("Archivo local")
+                        }
+                    }
+                    Button(onClick = { refreshEpg() }, enabled = !epgLoading && epgSources.isNotEmpty()) {
+                        Text(if (epgLoading) "Importando EPG..." else "Actualizar EPG")
+                    }
+                    Card(Modifier.fillMaxWidth()) {
+                        Text(epgStatus, Modifier.padding(14.dp), style = MaterialTheme.typography.bodyMedium)
+                    }
+                    LazyColumn(
+                        modifier = Modifier.weight(1f),
+                        contentPadding = PaddingValues(bottom = 20.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        items(epgSources, key = { it.id }) { source ->
+                            Card(Modifier.fillMaxWidth()) {
+                                Column(Modifier.padding(12.dp)) {
+                                    Text(source.name, style = MaterialTheme.typography.titleMedium)
+                                    Text(if (source.isLocal) "Archivo local" else "URL XMLTV",
+                                        style = MaterialTheme.typography.labelSmall)
+                                    Text(source.location, style = MaterialTheme.typography.bodySmall, maxLines = 2)
+                                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                                        TextButton(onClick = {
+                                            epgSources.removeAll { it.id == source.id }; persistEpg()
+                                        }) { Text("Eliminar") }
                                     }
                                 }
                             }
@@ -198,7 +279,7 @@ private fun IptvHome() {
                     }
                 }
             }
-            Spacer(modifier = Modifier.padding(bottom = 2.dp))
+            Spacer(Modifier.padding(bottom = 2.dp))
         }
     }
 
@@ -206,69 +287,127 @@ private fun IptvHome() {
         AddPlaylistDialog(
             onDismiss = { showAddDialog = false },
             onAdd = { name, url ->
-                val duplicate = sources.any { it.url.equals(url.trim(), ignoreCase = true) }
-                if (!duplicate) {
-                    sources.add(PlaylistRepository.createSource(name, url))
-                    persist()
-                    status = "Lista añadida. Pulsa Actualizar para importar sus canales."
-                } else {
-                    status = "Esa dirección ya está añadida."
-                }
+                if (sources.none { it.url.equals(url.trim(), true) }) {
+                    sources.add(PlaylistRepository.createSource(name, url)); persistPlaylists()
+                    status = "Lista añadida. Pulsa Actualizar listas."
+                } else status = "Esa dirección ya está añadida."
                 showAddDialog = false
+            }
+        )
+    }
+
+    if (showEpgUrlDialog) {
+        AddEpgUrlDialog(
+            onDismiss = { showEpgUrlDialog = false },
+            onAdd = { name, url ->
+                epgSources.add(EpgRepository.createUrlSource(name, url))
+                persistEpg()
+                epgStatus = "Fuente añadida. Pulsa Actualizar EPG."
+                showEpgUrlDialog = false
+            }
+        )
+    }
+
+    editingChannel?.let { channel ->
+        EditChannelDialog(
+            channel = channel,
+            onDismiss = { editingChannel = null },
+            onSave = { name, tvgId ->
+                EpgRepository.saveOverride(context, channel.url, ChannelOverride(name, tvgId))
+                val index = channels.indexOfFirst { it.url == channel.url }
+                if (index >= 0) {
+                    val updated = channel.copy(
+                        name = name.trim().ifBlank { channel.name },
+                        tvgName = name.trim().ifBlank { channel.tvgName },
+                        tvgId = tvgId.trim().ifBlank { null }
+                    )
+                    channels[index] = updated
+                    Thread {
+                        try { IptvChannelStore.sync(context, channels.toList()) } catch (_: Exception) { }
+                    }.start()
+                }
+                editingChannel = null
             }
         )
     }
 }
 
 @Composable
-private fun AddPlaylistDialog(
-    onDismiss: () -> Unit,
-    onAdd: (String, String) -> Unit
-) {
+private fun AddPlaylistDialog(onDismiss: () -> Unit, onAdd: (String, String) -> Unit) {
     var name by remember { mutableStateOf("") }
     var url by remember { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
-
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Añadir lista IPTV") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                OutlinedTextField(
-                    value = name,
-                    onValueChange = { name = it },
-                    label = { Text("Nombre de la lista") },
-                    singleLine = true
-                )
-                OutlinedTextField(
-                    value = url,
-                    onValueChange = {
-                        url = it
-                        error = null
-                    },
-                    label = { Text("URL M3U / M3U8") },
-                    placeholder = { Text("http://servidor:puerto/lista.m3u") },
-                    singleLine = true
-                )
+                OutlinedTextField(name, { name = it }, label = { Text("Nombre de la lista") }, singleLine = true)
+                OutlinedTextField(url, { url = it; error = null }, label = { Text("URL M3U / M3U8") },
+                    placeholder = { Text("http://servidor:puerto/lista.m3u") }, singleLine = true)
                 error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             }
         },
         confirmButton = {
             TextButton(onClick = {
-                val cleanUrl = url.trim()
-                if (!(cleanUrl.startsWith("http://", true) || cleanUrl.startsWith("https://", true))) {
-                    error = "Introduce una dirección http:// o https:// válida."
-                } else {
-                    onAdd(name, cleanUrl)
-                }
-            }) {
-                Text("Guardar")
+                val clean = url.trim()
+                if (!(clean.startsWith("http://", true) || clean.startsWith("https://", true)))
+                    error = "Introduce una URL http:// o https:// válida."
+                else onAdd(name, clean)
+            }) { Text("Guardar") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancelar") } }
+    )
+}
+
+@Composable
+private fun AddEpgUrlDialog(onDismiss: () -> Unit, onAdd: (String, String) -> Unit) {
+    var name by remember { mutableStateOf("EPG Doble M") }
+    var url by remember { mutableStateOf("") }
+    var error by remember { mutableStateOf<String?>(null) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Añadir fuente XMLTV por URL") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                OutlinedTextField(name, { name = it }, label = { Text("Nombre") }, singleLine = true)
+                OutlinedTextField(url, { url = it; error = null }, label = { Text("URL XMLTV") },
+                    placeholder = { Text("https://servidor/epg.xml.gz o epg.xml") }, singleLine = true)
+                error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             }
         },
-        dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text("Cancelar")
+        confirmButton = {
+            TextButton(onClick = {
+                val clean = url.trim()
+                if (!(clean.startsWith("http://", true) || clean.startsWith("https://", true)))
+                    error = "Introduce una URL http:// o https:// válida."
+                else onAdd(name.trim(), clean)
+            }) { Text("Guardar") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancelar") } }
+    )
+}
+
+@Composable
+private fun EditChannelDialog(
+    channel: TvChannel,
+    onDismiss: () -> Unit,
+    onSave: (String, String) -> Unit
+) {
+    var name by remember(channel.url) { mutableStateOf(channel.name) }
+    var tvgId by remember(channel.url) { mutableStateOf(channel.tvgId.orEmpty()) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Editar canal") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                OutlinedTextField(name, { name = it }, label = { Text("Nombre del canal") }, singleLine = true)
+                OutlinedTextField(tvgId, { tvgId = it }, label = { Text("tvg-id para la EPG") }, singleLine = true)
+                Text("Introduce el identificador exacto que aparece como id= en el XMLTV de Doble M.",
+                    style = MaterialTheme.typography.bodySmall)
             }
-        }
+        },
+        confirmButton = { TextButton(onClick = { onSave(name, tvgId) }) { Text("Guardar") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancelar") } }
     )
 }
