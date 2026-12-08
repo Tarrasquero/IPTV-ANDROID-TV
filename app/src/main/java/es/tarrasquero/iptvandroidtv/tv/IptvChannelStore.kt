@@ -2,9 +2,13 @@ package es.tarrasquero.iptvandroidtv.tv
 
 import android.content.ContentValues
 import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.media.tv.TvContract
 import android.media.tv.TvInputManager
 import es.tarrasquero.iptvandroidtv.data.TvChannel
+import java.net.HttpURLConnection
+import java.net.URL
 
 object IptvChannelStore {
     fun sync(context: Context, channels: List<TvChannel>): Int {
@@ -19,15 +23,10 @@ object IptvChannelStore {
         val inputChannelsUri = TvContract.buildChannelsUriForInput(inputInfo.id)
         val existing = linkedMapOf<String, Long>()
 
-        // Los proveedores de TV de Android prohíben usar una selección SQL
-        // en consultas de canales para aplicaciones de terceros. El filtro
-        // debe ir codificado en la URI mediante buildChannelsUriForInput().
         resolver.query(
             inputChannelsUri,
             arrayOf(TvContract.Channels._ID, TvContract.Channels.COLUMN_INTERNAL_PROVIDER_DATA),
-            null,
-            null,
-            null
+            null, null, null
         )?.use { cursor ->
             val idColumn = cursor.getColumnIndexOrThrow(TvContract.Channels._ID)
             val dataColumn = cursor.getColumnIndexOrThrow(TvContract.Channels.COLUMN_INTERNAL_PROVIDER_DATA)
@@ -49,14 +48,19 @@ object IptvChannelStore {
                 put(TvContract.Channels.COLUMN_TYPE, TvContract.Channels.TYPE_OTHER)
                 put(TvContract.Channels.COLUMN_INTERNAL_PROVIDER_DATA, url.toByteArray(Charsets.UTF_8))
             }
-            val oldId = existing[url]
-            if (oldId != null) {
-                resolver.update(TvContract.buildChannelUri(oldId), values, null, null)
-            } else {
+            val channelId = existing[url] ?: run {
                 val inserted = resolver.insert(TvContract.Channels.CONTENT_URI, values)
                     ?: throw IllegalStateException("Android TV no devolvió la URI del canal: ${channel.name}")
-                existing[url] = inserted.lastPathSegment?.toLongOrNull() ?: -1L
+                inserted.lastPathSegment?.toLongOrNull()
+                    ?: throw IllegalStateException("Android TV devolvió un identificador de canal no válido")
             }
+            if (existing[url] != null) {
+                resolver.update(TvContract.buildChannelUri(channelId), values, null, null)
+            } else {
+                existing[url] = channelId
+            }
+            channel.logo?.trim()?.takeIf { it.startsWith("http://", true) || it.startsWith("https://", true) }
+                ?.let { saveLogo(context, channelId, it) }
         }
 
         existing.forEach { (url, id) ->
@@ -67,13 +71,36 @@ object IptvChannelStore {
         return retained.size
     }
 
+    private fun saveLogo(context: Context, channelId: Long, logoUrl: String) {
+        try {
+            val connection = (URL(logoUrl).openConnection() as HttpURLConnection).apply {
+                connectTimeout = 8000
+                readTimeout = 10000
+                instanceFollowRedirects = true
+                setRequestProperty("User-Agent", "IPTV-Android-TV/0.5")
+            }
+            try {
+                if (connection.responseCode !in 200..299) return
+                val bitmap = connection.inputStream.use { BitmapFactory.decodeStream(it) } ?: return
+                try {
+                    context.contentResolver.openOutputStream(TvContract.buildChannelLogoUri(channelId), "w")
+                        ?.use { output -> bitmap.compress(Bitmap.CompressFormat.PNG, 100, output) }
+                } finally {
+                    bitmap.recycle()
+                }
+            } finally {
+                connection.disconnect()
+            }
+        } catch (_: Exception) {
+            // Un logo inaccesible no debe impedir publicar ni reproducir el canal.
+        }
+    }
+
     fun getStreamUrl(context: Context, channelId: Long): String? =
         context.contentResolver.query(
             TvContract.buildChannelUri(channelId),
             arrayOf(TvContract.Channels.COLUMN_INTERNAL_PROVIDER_DATA),
-            null,
-            null,
-            null
+            null, null, null
         )?.use { cursor ->
             if (!cursor.moveToFirst()) null
             else cursor.getBlob(0)?.toString(Charsets.UTF_8)
