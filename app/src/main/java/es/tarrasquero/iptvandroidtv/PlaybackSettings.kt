@@ -7,7 +7,8 @@ data class PlaybackSettings(
     val decoderFallback: Boolean = true,
     val preferredVideo: String = "auto",
     val preferredAudio: String = "auto",
-    val userAgent: String = "VLC/3.0.20 LibVLC/3.0.20"
+    val userAgent: String = "VLC/3.0.20 LibVLC/3.0.20",
+    val aceStreamProxy: String = "http://192.168.0.172:6878"
 ) {
     companion object {
         private const val PREFS = "iptv_playback_settings"
@@ -19,7 +20,8 @@ data class PlaybackSettings(
                 decoderFallback = p.getBoolean("fallback", true),
                 preferredVideo = p.getString("video", "auto") ?: "auto",
                 preferredAudio = p.getString("audio", "auto") ?: "auto",
-                userAgent = p.getString("user_agent", "VLC/3.0.20 LibVLC/3.0.20") ?: "VLC/3.0.20 LibVLC/3.0.20"
+                userAgent = p.getString("user_agent", "VLC/3.0.20 LibVLC/3.0.20") ?: "VLC/3.0.20 LibVLC/3.0.20",
+                aceStreamProxy = p.getString("ace_proxy", "http://192.168.0.172:6878") ?: "http://192.168.0.172:6878"
             )
         }
 
@@ -30,6 +32,7 @@ data class PlaybackSettings(
                 .putString("video", settings.preferredVideo)
                 .putString("audio", settings.preferredAudio)
                 .putString("user_agent", settings.userAgent)
+                .putString("ace_proxy", settings.aceStreamProxy)
                 .apply()
         }
     }
