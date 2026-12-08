@@ -319,7 +319,7 @@ private fun IptvHome() {
                     val updated = channel.copy(
                         name = name.trim().ifBlank { channel.name },
                         tvgName = name.trim().ifBlank { channel.tvgName },
-                        tvgId = tvgId.trim().ifBlank { null }
+                        tvgId = tvgId.trim().takeIf { it.isNotBlank() }
                     )
                     channels[index] = updated
                     Thread {
