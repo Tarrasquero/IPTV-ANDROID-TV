@@ -1,6 +1,8 @@
 package es.tarrasquero.iptvandroidtv
 
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.Arrangement
@@ -11,7 +13,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.weight
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.AlertDialog
@@ -51,6 +52,7 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun IptvHome() {
     val context = LocalContext.current
+    val mainHandler = remember { Handler(Looper.getMainLooper()) }
     val sources = remember {
         mutableStateListOf<PlaylistSource>().apply {
             addAll(PlaylistRepository.loadSources(context))
@@ -71,25 +73,25 @@ private fun IptvHome() {
             return
         }
         loading = true
-        status = "Descargando \${activeSources.size} lista(s)..."
+        status = "Descargando ${activeSources.size} lista(s)..."
         Thread {
             val groups = mutableListOf<List<TvChannel>>()
             val errors = mutableListOf<String>()
             activeSources.forEach { source ->
                 try {
                     groups += PlaylistRepository.downloadChannels(source)
-                } catch (error: Exception) {
-                    errors += "\${source.name}: \${error.message ?: "error de descarga"}"
+                } catch (exception: Exception) {
+                    errors += "${source.name}: ${exception.message ?: "error de descarga"}"
                 }
             }
             val merged = PlaylistRepository.mergeChannels(groups)
-            runOnUiThread {
+            mainHandler.post {
                 channelCount = merged.size
                 loading = false
                 status = if (errors.isEmpty()) {
                     "Actualización completada."
                 } else {
-                    "Se han cargado \${merged.size} canales. Errores: \${errors.joinToString(" | ")}"
+                    "Se han cargado ${merged.size} canales. Errores: ${errors.joinToString(" | ")}"
                 }
             }
         }.start()
@@ -124,7 +126,7 @@ private fun IptvHome() {
                     Text("Canales disponibles: $channelCount", style = MaterialTheme.typography.titleMedium)
                     Text(status, style = MaterialTheme.typography.bodyMedium)
                     Text(
-                        "Fuentes: \${sources.count { it.enabled }} activas de \${sources.size}",
+                        "Fuentes: ${sources.count { it.enabled }} activas de ${sources.size}",
                         style = MaterialTheme.typography.bodySmall
                     )
                 }
