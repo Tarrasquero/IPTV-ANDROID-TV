@@ -104,12 +104,12 @@ class IptvTvInputService : TvInputService() {
             when (settings.preferredVideo) {
                 "h264" -> trackBuilder.setPreferredVideoMimeTypes(arrayOf(MimeTypes.VIDEO_H264))
                 "hevc" -> trackBuilder.setPreferredVideoMimeTypes(arrayOf(MimeTypes.VIDEO_H265))
-                else -> trackBuilder.setPreferredVideoMimeTypes(emptyList())
+                else -> trackBuilder.setPreferredVideoMimeTypes(emptyArray())
             }
             when (settings.preferredAudio) {
                 "aac" -> trackBuilder.setPreferredAudioMimeTypes(arrayOf(MimeTypes.AUDIO_AAC))
                 "ac3" -> trackBuilder.setPreferredAudioMimeTypes(arrayOf(MimeTypes.AUDIO_AC3))
-                else -> trackBuilder.setPreferredAudioMimeTypes(emptyList())
+                else -> trackBuilder.setPreferredAudioMimeTypes(emptyArray())
             }
             player.trackSelectionParameters = trackBuilder.build()
             player.setMediaItem(item)
