@@ -65,9 +65,15 @@ object IptvEpgStore {
             }
             oldIds.forEach { resolver.delete(TvContract.buildProgramUri(it), null, null) }
 
-            val xmltvId = channel.tvgId?.trim()?.lowercase().orEmpty()
-            val matching = if (xmltvId.isBlank()) emptyList() else programmes.asSequence()
-                .filter { it.channelId.trim().lowercase() == xmltvId }
+            val xmltvId = normalize(channel.tvgId.orEmpty())
+            val channelNames = listOf(channel.name, channel.tvgName.orEmpty())
+                .map { normalize(it) }.filter { it.isNotBlank() }.toSet()
+            val matching = programmes.asSequence()
+                .filter { programme ->
+                    val idMatches = xmltvId.isNotBlank() && normalize(programme.channelId) == xmltvId
+                    val names = programme.channelNames.map { normalize(it) }.filter { it.isNotBlank() }.toSet()
+                    idMatches || (channelNames.isNotEmpty() && names.any { it in channelNames })
+                }
                 .filter { it.endMillis > now }
                 .sortedBy { it.startMillis }
                 .take(500)
@@ -96,5 +102,11 @@ object IptvEpgStore {
             }
         }
         return EpgSyncResult(inserted, matchedChannels, unmatchedChannels)
+    }
+
+    private fun normalize(value: String): String {
+        val noMarks = java.text.Normalizer.normalize(value, java.text.Normalizer.Form.NFD)
+            .replace(Regex("\\p{Mn}+"), "")
+        return noMarks.lowercase(java.util.Locale.ROOT).replace(Regex("[^a-z0-9]"), "")
     }
 }
