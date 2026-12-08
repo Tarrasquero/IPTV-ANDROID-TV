@@ -27,7 +27,8 @@ data class EpgProgramme(
     val title: String,
     val description: String,
     val startMillis: Long,
-    val endMillis: Long
+    val endMillis: Long,
+    val channelNames: List<String> = emptyList()
 )
 
 data class ChannelOverride(val name: String, val tvgId: String)
@@ -162,6 +163,9 @@ object EpgRepository {
         val result = mutableListOf<EpgProgramme>()
         var event = parser.eventType
         var channel = ""
+        var xmltvChannel = ""
+        val xmltvNames = mutableListOf<String>()
+        val channelNamesById = mutableMapOf<String, List<String>>()
         var start = 0L
         var end = 0L
         var title = ""
@@ -169,6 +173,14 @@ object EpgRepository {
         while (event != XmlPullParser.END_DOCUMENT) {
             when (event) {
                 XmlPullParser.START_TAG -> when (parser.name) {
+                    "channel" -> {
+                        xmltvChannel = parser.getAttributeValue(null, "id").orEmpty()
+                        xmltvNames.clear()
+                    }
+                    "display-name" -> if (xmltvChannel.isNotBlank()) {
+                        val displayName = parser.nextText().trim()
+                        if (displayName.isNotBlank()) xmltvNames += displayName
+                    }
                     "programme" -> {
                         channel = parser.getAttributeValue(null, "channel").orEmpty()
                         start = parseXmltvDate(parser.getAttributeValue(null, "start"))
@@ -179,12 +191,18 @@ object EpgRepository {
                     "title" -> if (channel.isNotBlank()) title = parser.nextText().trim()
                     "desc" -> if (channel.isNotBlank()) desc = parser.nextText().trim()
                 }
-                XmlPullParser.END_TAG -> if (parser.name == "programme") {
-                    if (channel.isNotBlank() && title.isNotBlank() && start > 0L && end > start) {
-                        result += EpgProgramme(channel, title, desc, start, end)
+                XmlPullParser.END_TAG -> when (parser.name) {
+                    "channel" -> {
+                        if (xmltvChannel.isNotBlank()) channelNamesById[xmltvChannel] = xmltvNames.toList()
+                        xmltvChannel = ""
                     }
-                    channel = ""
-                    if (result.size >= 30000) return result
+                    "programme" -> {
+                        if (channel.isNotBlank() && title.isNotBlank() && start > 0L && end > start) {
+                            result += EpgProgramme(channel, title, desc, start, end, channelNamesById[channel].orEmpty())
+                        }
+                        channel = ""
+                        if (result.size >= 30000) return result
+                    }
                 }
             }
             event = parser.next()
