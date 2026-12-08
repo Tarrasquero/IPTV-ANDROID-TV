@@ -11,6 +11,8 @@ import java.net.URL
 import java.text.SimpleDateFormat
 import java.util.Locale
 import java.util.TimeZone
+import java.io.PushbackInputStream
+import java.util.zip.GZIPInputStream
 import java.util.UUID
 
 data class EpgSource(
@@ -148,8 +150,15 @@ object EpgRepository {
     }
 
     private fun parseXmltv(input: java.io.InputStream): List<EpgProgramme> {
+        val probe = PushbackInputStream(input, 2)
+        val signature = ByteArray(2)
+        val read = probe.read(signature)
+        if (read > 0) probe.unread(signature, 0, read)
+        val xmlStream = if (read == 2 && signature[0] == 0x1f.toByte() && signature[1] == 0x8b.toByte()) {
+            GZIPInputStream(probe)
+        } else probe
         val parser = Xml.newPullParser()
-        parser.setInput(input, "UTF-8")
+        parser.setInput(xmlStream, "UTF-8")
         val result = mutableListOf<EpgProgramme>()
         var event = parser.eventType
         var channel = ""
