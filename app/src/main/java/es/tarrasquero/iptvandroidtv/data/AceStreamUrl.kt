@@ -16,12 +16,12 @@ object AceStreamUrl {
 
         val uri = runCatching { Uri.parse(value) }.getOrNull()
         val scheme = uri?.scheme?.lowercase()
-        val isAceScheme = scheme == "acestream" || scheme == "ace"
+        val isAceScheme = scheme == "acestream" || scheme == "ace" || scheme == "infohash"
 
         val hash = when {
             hashPattern.matches(value) -> value
             isAceScheme -> {
-                val queryId = uri?.getQueryParameter("id")
+                val queryId = uri?.getQueryParameter("id") ?: uri?.getQueryParameter("infohash")
                 val host = uri?.host
                 val pathId = uri?.lastPathSegment
                 listOf(queryId, host, pathId)
