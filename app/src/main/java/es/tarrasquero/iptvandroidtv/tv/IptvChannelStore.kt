@@ -8,7 +8,6 @@ import es.tarrasquero.iptvandroidtv.data.TvChannel
 
 object IptvChannelStore {
     fun sync(context: Context, channels: List<TvChannel>): Int {
-        if (channels.isEmpty()) return 0
         val inputManager = context.getSystemService(TvInputManager::class.java)
             ?: throw IllegalStateException("Android TV no ofrece TvInputManager")
         val inputInfo = inputManager.tvInputList.firstOrNull {
@@ -17,12 +16,17 @@ object IptvChannelStore {
         } ?: throw IllegalStateException("Android TV todavía no ha registrado la entrada IPTV")
 
         val resolver = context.contentResolver
+        val inputChannelsUri = TvContract.buildChannelsUriForInput(inputInfo.id)
         val existing = linkedMapOf<String, Long>()
+
+        // Los proveedores de TV de Android prohíben usar una selección SQL
+        // en consultas de canales para aplicaciones de terceros. El filtro
+        // debe ir codificado en la URI mediante buildChannelsUriForInput().
         resolver.query(
-            TvContract.Channels.CONTENT_URI,
+            inputChannelsUri,
             arrayOf(TvContract.Channels._ID, TvContract.Channels.COLUMN_INTERNAL_PROVIDER_DATA),
-            "${TvContract.Channels.COLUMN_INPUT_ID}=?",
-            arrayOf(inputInfo.id),
+            null,
+            null,
             null
         )?.use { cursor ->
             val idColumn = cursor.getColumnIndexOrThrow(TvContract.Channels._ID)
@@ -49,12 +53,16 @@ object IptvChannelStore {
             if (oldId != null) {
                 resolver.update(TvContract.buildChannelUri(oldId), values, null, null)
             } else {
-                resolver.insert(TvContract.Channels.CONTENT_URI, values)
+                val inserted = resolver.insert(TvContract.Channels.CONTENT_URI, values)
+                    ?: throw IllegalStateException("Android TV no devolvió la URI del canal: ${channel.name}")
+                existing[url] = inserted.lastPathSegment?.toLongOrNull() ?: -1L
             }
         }
 
         existing.forEach { (url, id) ->
-            if (url !in retained) resolver.delete(TvContract.buildChannelUri(id), null, null)
+            if (url !in retained && id > 0L) {
+                resolver.delete(TvContract.buildChannelUri(id), null, null)
+            }
         }
         return retained.size
     }
@@ -63,7 +71,9 @@ object IptvChannelStore {
         context.contentResolver.query(
             TvContract.buildChannelUri(channelId),
             arrayOf(TvContract.Channels.COLUMN_INTERNAL_PROVIDER_DATA),
-            null, null, null
+            null,
+            null,
+            null
         )?.use { cursor ->
             if (!cursor.moveToFirst()) null
             else cursor.getBlob(0)?.toString(Charsets.UTF_8)
