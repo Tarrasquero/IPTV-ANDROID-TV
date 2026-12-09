@@ -24,6 +24,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
@@ -37,6 +38,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.focus.FocusDirection
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.foundation.text.KeyboardActions
@@ -77,6 +80,8 @@ private fun IptvHome() {
     var editingChannel by remember { mutableStateOf<TvChannel?>(null) }
     var loading by remember { mutableStateOf(false) }
     var epgLoading by remember { mutableStateOf(false) }
+    var epgProgress by remember { mutableStateOf(0) }
+    var epgPhase by remember { mutableStateOf("") }
     var channelCount by remember { mutableStateOf(0) }
     var status by remember { mutableStateOf("Añade una lista M3U para comenzar.") }
     var epgStatus by remember { mutableStateOf("Añade una fuente XMLTV por URL o archivo local.") }
@@ -128,18 +133,36 @@ private fun IptvHome() {
             return
         }
         epgLoading = true
+        epgProgress = 0
+        epgPhase = "Preparando importación..."
         epgStatus = "Descargando y procesando la guía XMLTV..."
+        val sourceSnapshot = epgSources.toList()
+        val channelSnapshot = channels.toList()
         Thread {
             try {
-                val programmes = EpgRepository.readProgrammes(context, epgSources.toList())
-                val report = IptvEpgStore.sync(context, channels.toList(), programmes)
+                val programmes = EpgRepository.readProgrammes(context, sourceSnapshot) { phase, percent ->
+                    mainHandler.post {
+                        epgPhase = phase
+                        epgProgress = (percent * 0.75f).toInt().coerceIn(0, 75)
+                    }
+                }
+                mainHandler.post { epgPhase = "Publicando programas en Live Channels..." }
+                val report = IptvEpgStore.sync(context, channelSnapshot, programmes) { done, total ->
+                    mainHandler.post {
+                        epgProgress = 75 + if (total > 0) (done * 25 / total) else 25
+                        epgPhase = "Publicando en Live Channels: " + done + " de " + total + " canales"
+                    }
+                }
                 mainHandler.post {
                     epgLoading = false
+                    epgProgress = 100
+                    epgPhase = "Importación terminada"
                     epgStatus = "EPG: ${report.insertedProgrammes} programas publicados en ${report.matchedChannels} canales. Sin coincidencia tvg-id: ${report.unmatchedChannels}. Comprueba los tvg-id de esos canales."
                 }
             } catch (e: Exception) {
                 mainHandler.post {
                     epgLoading = false
+                    epgPhase = "Importación interrumpida"
                     epgStatus = "Error EPG: ${e.message ?: "no se pudo importar"}"
                 }
             }
@@ -260,7 +283,16 @@ private fun IptvHome() {
                         Text(if (epgLoading) "Importando EPG..." else "Actualizar EPG")
                     }
                     Card(Modifier.fillMaxWidth()) {
-                        Text(epgStatus, Modifier.padding(14.dp), style = MaterialTheme.typography.bodyMedium)
+                        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text(epgStatus, style = MaterialTheme.typography.bodyMedium)
+                            if (epgLoading || epgProgress > 0) {
+                                LinearProgressIndicator(progress = epgProgress / 100f, modifier = Modifier.fillMaxWidth())
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                    Text(epgPhase, style = MaterialTheme.typography.bodySmall)
+                                    Text(epgProgress.toString() + "%", style = MaterialTheme.typography.bodySmall)
+                                }
+                            }
+                        }
                     }
                     LazyColumn(
                         modifier = Modifier.weight(1f),
