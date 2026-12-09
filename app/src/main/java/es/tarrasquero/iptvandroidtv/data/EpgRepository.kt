@@ -12,6 +12,10 @@ import java.text.SimpleDateFormat
 import java.util.Locale
 import java.util.TimeZone
 import java.io.PushbackInputStream
+import java.io.FilterInputStream
+import java.io.InputStream
+import android.provider.OpenableColumns
+import java.text.ParsePosition
 import java.util.zip.GZIPInputStream
 import java.util.UUID
 
@@ -37,7 +41,14 @@ object EpgRepository {
     private const val PREFS = "iptv_epg_store"
     private const val SOURCES_KEY = "sources"
     private const val OVERRIDES_KEY = "channel_overrides"
-    private const val MAX_XML_BYTES = 30 * 1024 * 1024
+    private val dateFormats = ThreadLocal.withInitial {
+        listOf("yyyyMMddHHmmss Z", "yyyyMMddHHmm Z", "yyyyMMddHHmmss").map { pattern ->
+            SimpleDateFormat(pattern, Locale.US).apply {
+                isLenient = false
+                timeZone = TimeZone.getTimeZone("UTC")
+            }
+        }
+    }
 
     fun loadSources(context: Context): List<EpgSource> {
         val raw = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
@@ -118,14 +129,20 @@ object EpgRepository {
     }
 
     @Throws(Exception::class)
-    fun readProgrammes(context: Context, sources: List<EpgSource>): List<EpgProgramme> {
+    fun readProgrammes(context: Context, sources: List<EpgSource>, onProgress: (String, Int) -> Unit = { _, _ -> }): List<EpgProgramme> {
         val all = mutableListOf<EpgProgramme>()
         val errors = mutableListOf<String>()
-        sources.forEach { source ->
+        sources.forEachIndexed { sourceIndex, source ->
             try {
+                onProgress("Preparando " + source.name, (sourceIndex * 100) / sources.size.coerceAtLeast(1))
                 val programmes = if (source.isLocal) {
-                    context.contentResolver.openInputStream(Uri.parse(source.location))?.use {
-                        parseXmltv(it)
+                    val uri = Uri.parse(source.location)
+                    val totalBytes = querySize(context, uri)
+                    context.contentResolver.openInputStream(uri)?.use { stream ->
+                        parseXmltv(stream, totalBytes) { percent ->
+                            val overall = ((sourceIndex + percent / 100.0) * 100 / sources.size).toInt().coerceIn(0, 99)
+                            onProgress("Leyendo " + source.name, overall)
+                        }
                     } ?: throw IllegalStateException("No se pudo abrir el archivo")
                 } else {
                     val connection = (URL(source.location).openConnection() as HttpURLConnection).apply {
@@ -138,10 +155,17 @@ object EpgRepository {
                         if (connection.responseCode !in 200..299) {
                             throw IllegalStateException("HTTP ${connection.responseCode}")
                         }
-                        connection.inputStream.use { parseXmltv(it) }
+                        val totalBytes = connection.contentLengthLong
+                        connection.inputStream.use { stream ->
+                            parseXmltv(stream, totalBytes) { percent ->
+                                val overall = ((sourceIndex + percent / 100.0) * 100 / sources.size).toInt().coerceIn(0, 99)
+                                onProgress("Descargando y leyendo " + source.name, overall)
+                            }
+                        }
                     } finally { connection.disconnect() }
                 }
                 all += programmes
+                onProgress("Fuente " + (sourceIndex + 1) + " de " + sources.size + " procesada", (((sourceIndex + 1) * 100) / sources.size).coerceIn(0, 100))
             } catch (e: Exception) {
                 errors += "${source.name}: ${e.message ?: "error leyendo EPG"}"
             }
@@ -150,8 +174,43 @@ object EpgRepository {
         return all.distinctBy { "${it.channelId}|${it.startMillis}|${it.title}" }
     }
 
-    private fun parseXmltv(input: java.io.InputStream): List<EpgProgramme> {
-        val probe = PushbackInputStream(input, 2)
+    private fun querySize(context: Context, uri: Uri): Long {
+        return try {
+            context.contentResolver.query(uri, arrayOf(OpenableColumns.SIZE), null, null, null)?.use { cursor ->
+                if (cursor.moveToFirst()) cursor.getLong(0).takeIf { it > 0L } ?: -1L else -1L
+            } ?: -1L
+        } catch (_: Exception) { -1L }
+    }
+
+    private class ProgressInputStream(
+        input: InputStream,
+        private val totalBytes: Long,
+        private val onProgress: (Int) -> Unit
+    ) : FilterInputStream(input) {
+        private var bytesRead = 0L
+        private var lastReported = -1
+        override fun read(): Int {
+            val value = super.read()
+            if (value >= 0) report(1)
+            return value
+        }
+        override fun read(buffer: ByteArray, offset: Int, length: Int): Int {
+            val count = super.read(buffer, offset, length)
+            if (count > 0) report(count)
+            return count
+        }
+        private fun report(count: Int) {
+            bytesRead += count
+            if (totalBytes > 0L) {
+                val percent = ((bytesRead * 100L) / totalBytes).toInt().coerceIn(0, 99)
+                if (percent != lastReported) { lastReported = percent; onProgress(percent) }
+            }
+        }
+    }
+
+    private fun parseXmltv(input: InputStream, totalBytes: Long = -1L, onProgress: (Int) -> Unit = {}): List<EpgProgramme> {
+        val progressInput = ProgressInputStream(input, totalBytes, onProgress)
+        val probe = PushbackInputStream(progressInput, 2)
         val signature = ByteArray(2)
         val read = probe.read(signature)
         if (read > 0) probe.unread(signature, 0, read)
@@ -212,15 +271,13 @@ object EpgRepository {
 
     private fun parseXmltvDate(value: String?): Long {
         if (value.isNullOrBlank()) return 0L
-        val formats = listOf("yyyyMMddHHmmss Z", "yyyyMMddHHmm Z", "yyyyMMddHHmmss")
-        for (format in formats) {
-            try {
-                val sdf = SimpleDateFormat(format, Locale.US).apply {
-                    isLenient = false
-                    timeZone = TimeZone.getTimeZone("UTC")
-                }
-                return sdf.parse(value.trim())?.time ?: continue
-            } catch (_: Exception) { }
+        val trimmed = value.trim()
+        val position = ParsePosition(0)
+        for (formatter in dateFormats.get()) {
+            position.index = 0
+            position.errorIndex = -1
+            val parsed = formatter.parse(trimmed, position)
+            if (parsed != null && position.index == trimmed.length) return parsed.time
         }
         return 0L
     }
