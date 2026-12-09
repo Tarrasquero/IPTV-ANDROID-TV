@@ -158,7 +158,7 @@ object EpgRepository {
                         if (connection.responseCode !in 200..299) {
                             throw IllegalStateException("HTTP ${connection.responseCode}")
                         }
-                        val totalBytes = connection.contentLengthLong
+                        val totalBytes = connection.contentLength.toLong()
                         connection.inputStream.use { stream ->
                             parseXmltv(stream, totalBytes) { percent ->
                                 if (percent < 0) onProgress("Leyendo XMLTV de " + source.name, -1)
@@ -235,6 +235,7 @@ object EpgRepository {
         var end = 0L
         var title = ""
         var desc = ""
+        var lastProgressCount = 0
         while (event != XmlPullParser.END_DOCUMENT) {
             when (event) {
                 XmlPullParser.START_TAG -> when (parser.name) {
@@ -266,7 +267,10 @@ object EpgRepository {
                             result += EpgProgramme(channel, title, desc, start, end, channelNamesById[channel].orEmpty())
                         }
                         channel = ""
-                        if (totalBytes <= 0L && result.size % 500 == 0) onProgress(-1)
+                        if (totalBytes <= 0L && result.size >= lastProgressCount + 500) {
+                            lastProgressCount = result.size
+                            onProgress(-1)
+                        }
                         if (result.size >= 30000) return result
                     }
                 }
