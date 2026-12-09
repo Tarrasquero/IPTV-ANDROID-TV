@@ -143,7 +143,7 @@ private fun IptvHome() {
                 val programmes = EpgRepository.readProgrammes(context, sourceSnapshot) { phase, percent ->
                     mainHandler.post {
                         epgPhase = phase
-                        epgProgress = (percent * 0.75f).toInt().coerceIn(0, 75)
+                        epgProgress = if (percent < 0) 0 else (percent * 0.75f).toInt().coerceIn(0, 75)
                     }
                 }
                 mainHandler.post { epgPhase = "Publicando programas en Live Channels..." }
@@ -286,7 +286,11 @@ private fun IptvHome() {
                         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             Text(epgStatus, style = MaterialTheme.typography.bodyMedium)
                             if (epgLoading || epgProgress > 0) {
-                                LinearProgressIndicator(progress = epgProgress / 100f, modifier = Modifier.fillMaxWidth())
+                                if (epgLoading && epgProgress == 0) {
+                                    LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                                } else {
+                                    LinearProgressIndicator(progress = epgProgress / 100f, modifier = Modifier.fillMaxWidth())
+                                }
                                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                                     Text(epgPhase, style = MaterialTheme.typography.bodySmall)
                                     Text(epgProgress.toString() + "%", style = MaterialTheme.typography.bodySmall)
