@@ -375,7 +375,8 @@ private fun AddPlaylistDialog(onDismiss: () -> Unit, onAdd: (String, String) -> 
     var name by remember { mutableStateOf("") }
     var url by remember { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
-    val focusManager = LocalFocusManager.current
+    val secondFieldFocus = remember { FocusRequester() }
+    val confirmFocus = remember { FocusRequester() }
     fun submit() {
         val clean = url.trim()
         if (!(clean.startsWith("http://", true) || clean.startsWith("https://", true)))
@@ -390,19 +391,20 @@ private fun AddPlaylistDialog(onDismiss: () -> Unit, onAdd: (String, String) -> 
                 OutlinedTextField(
                     name, { name = it }, label = { Text("Nombre de la lista") }, singleLine = true,
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
-                    keyboardActions = KeyboardActions(onNext = { focusManager.moveFocus(FocusDirection.Down) })
+                    keyboardActions = KeyboardActions(onNext = { secondFieldFocus.requestFocus() })
                 )
                 OutlinedTextField(
                     url, { url = it; error = null }, label = { Text("URL M3U / M3U8") },
                     placeholder = { Text("http://servidor:puerto/lista.m3u") }, singleLine = true,
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                    keyboardActions = KeyboardActions(onDone = { submit() })
+                    modifier = Modifier.focusRequester(secondFieldFocus),
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
+                    keyboardActions = KeyboardActions(onNext = { confirmFocus.requestFocus() })
                 )
                 error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             }
         },
         confirmButton = {
-            TextButton(onClick = { submit() }) { Text("Guardar") }
+            TextButton(onClick = { submit() }, modifier = Modifier.focusRequester(confirmFocus)) { Text("Guardar") }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancelar") } }
     )
@@ -413,7 +415,8 @@ private fun AddEpgUrlDialog(onDismiss: () -> Unit, onAdd: (String, String) -> Un
     var name by remember { mutableStateOf("EPG Doble M") }
     var url by remember { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
-    val focusManager = LocalFocusManager.current
+    val secondFieldFocus = remember { FocusRequester() }
+    val confirmFocus = remember { FocusRequester() }
     fun submit() {
         val clean = url.trim()
         if (!(clean.startsWith("http://", true) || clean.startsWith("https://", true)))
@@ -428,19 +431,20 @@ private fun AddEpgUrlDialog(onDismiss: () -> Unit, onAdd: (String, String) -> Un
                 OutlinedTextField(
                     name, { name = it }, label = { Text("Nombre") }, singleLine = true,
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
-                    keyboardActions = KeyboardActions(onNext = { focusManager.moveFocus(FocusDirection.Down) })
+                    keyboardActions = KeyboardActions(onNext = { secondFieldFocus.requestFocus() })
                 )
                 OutlinedTextField(
                     url, { url = it; error = null }, label = { Text("URL XMLTV") },
                     placeholder = { Text("https://servidor/epg.xml.gz o epg.xml") }, singleLine = true,
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                    keyboardActions = KeyboardActions(onDone = { submit() })
+                    modifier = Modifier.focusRequester(secondFieldFocus),
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
+                    keyboardActions = KeyboardActions(onNext = { confirmFocus.requestFocus() })
                 )
                 error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             }
         },
         confirmButton = {
-            TextButton(onClick = { submit() }) { Text("Guardar") }
+            TextButton(onClick = { submit() }, modifier = Modifier.focusRequester(confirmFocus)) { Text("Guardar") }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancelar") } }
     )
@@ -454,7 +458,8 @@ private fun EditChannelDialog(
 ) {
     var name by remember(channel.url) { mutableStateOf(channel.name) }
     var tvgId by remember(channel.url) { mutableStateOf(channel.tvgId.orEmpty()) }
-    val focusManager = LocalFocusManager.current
+    val secondFieldFocus = remember { FocusRequester() }
+    val confirmFocus = remember { FocusRequester() }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Editar canal") },
@@ -463,18 +468,21 @@ private fun EditChannelDialog(
                 OutlinedTextField(
                     name, { name = it }, label = { Text("Nombre del canal") }, singleLine = true,
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
-                    keyboardActions = KeyboardActions(onNext = { focusManager.moveFocus(FocusDirection.Down) })
+                    keyboardActions = KeyboardActions(onNext = { secondFieldFocus.requestFocus() })
                 )
                 OutlinedTextField(
                     tvgId, { tvgId = it }, label = { Text("tvg-id para la EPG") }, singleLine = true,
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                    keyboardActions = KeyboardActions(onDone = { onSave(name, tvgId) })
+                    modifier = Modifier.focusRequester(secondFieldFocus),
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
+                    keyboardActions = KeyboardActions(onNext = { confirmFocus.requestFocus() })
                 )
                 Text("Introduce el identificador exacto que aparece como id= en el XMLTV de Doble M.",
                     style = MaterialTheme.typography.bodySmall)
             }
         },
-        confirmButton = { TextButton(onClick = { onSave(name, tvgId) }) { Text("Guardar") } },
+        confirmButton = {
+            TextButton(onClick = { onSave(name, tvgId) }, modifier = Modifier.focusRequester(confirmFocus)) { Text("Guardar") }
+        },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancelar") } }
     )
 }
