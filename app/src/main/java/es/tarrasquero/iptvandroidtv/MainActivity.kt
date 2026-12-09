@@ -31,6 +31,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.getValue
@@ -379,8 +380,10 @@ private fun AddPlaylistDialog(onDismiss: () -> Unit, onAdd: (String, String) -> 
     var name by remember { mutableStateOf("") }
     var url by remember { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
+    val firstFieldFocus = remember { FocusRequester() }
     val secondFieldFocus = remember { FocusRequester() }
     val confirmFocus = remember { FocusRequester() }
+    LaunchedEffect(Unit) { firstFieldFocus.requestFocus() }
     fun submit() {
         val clean = url.trim()
         if (!(clean.startsWith("http://", true) || clean.startsWith("https://", true)))
@@ -394,6 +397,7 @@ private fun AddPlaylistDialog(onDismiss: () -> Unit, onAdd: (String, String) -> 
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 OutlinedTextField(
                     name, { name = it }, label = { Text("Nombre de la lista") }, singleLine = true,
+                    modifier = Modifier.focusRequester(firstFieldFocus),
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
                     keyboardActions = KeyboardActions(onNext = { secondFieldFocus.requestFocus() })
                 )
@@ -419,8 +423,10 @@ private fun AddEpgUrlDialog(onDismiss: () -> Unit, onAdd: (String, String) -> Un
     var name by remember { mutableStateOf("EPG Doble M") }
     var url by remember { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
+    val firstFieldFocus = remember { FocusRequester() }
     val secondFieldFocus = remember { FocusRequester() }
     val confirmFocus = remember { FocusRequester() }
+    LaunchedEffect(Unit) { firstFieldFocus.requestFocus() }
     fun submit() {
         val clean = url.trim()
         if (!(clean.startsWith("http://", true) || clean.startsWith("https://", true)))
@@ -434,6 +440,7 @@ private fun AddEpgUrlDialog(onDismiss: () -> Unit, onAdd: (String, String) -> Un
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 OutlinedTextField(
                     name, { name = it }, label = { Text("Nombre") }, singleLine = true,
+                    modifier = Modifier.focusRequester(firstFieldFocus),
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
                     keyboardActions = KeyboardActions(onNext = { secondFieldFocus.requestFocus() })
                 )
@@ -462,8 +469,10 @@ private fun EditChannelDialog(
 ) {
     var name by remember(channel.url) { mutableStateOf(channel.name) }
     var tvgId by remember(channel.url) { mutableStateOf(channel.tvgId.orEmpty()) }
+    val firstFieldFocus = remember { FocusRequester() }
     val secondFieldFocus = remember { FocusRequester() }
     val confirmFocus = remember { FocusRequester() }
+    LaunchedEffect(Unit) { firstFieldFocus.requestFocus() }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Editar canal") },
@@ -471,6 +480,7 @@ private fun EditChannelDialog(
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 OutlinedTextField(
                     name, { name = it }, label = { Text("Nombre del canal") }, singleLine = true,
+                    modifier = Modifier.focusRequester(firstFieldFocus),
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
                     keyboardActions = KeyboardActions(onNext = { secondFieldFocus.requestFocus() })
                 )
