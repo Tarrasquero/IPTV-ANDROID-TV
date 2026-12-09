@@ -36,6 +36,12 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.focus.FocusDirection
+import androidx.compose.ui.focus.moveFocus
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
@@ -338,24 +344,34 @@ private fun AddPlaylistDialog(onDismiss: () -> Unit, onAdd: (String, String) -> 
     var name by remember { mutableStateOf("") }
     var url by remember { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
+    val focusManager = LocalFocusManager.current
+    fun submit() {
+        val clean = url.trim()
+        if (!(clean.startsWith("http://", true) || clean.startsWith("https://", true)))
+            error = "Introduce una URL http:// o https:// válida."
+        else onAdd(name, clean)
+    }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Añadir lista IPTV") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                OutlinedTextField(name, { name = it }, label = { Text("Nombre de la lista") }, singleLine = true)
-                OutlinedTextField(url, { url = it; error = null }, label = { Text("URL M3U / M3U8") },
-                    placeholder = { Text("http://servidor:puerto/lista.m3u") }, singleLine = true)
+                OutlinedTextField(
+                    name, { name = it }, label = { Text("Nombre de la lista") }, singleLine = true,
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
+                    keyboardActions = KeyboardActions(onNext = { focusManager.moveFocus(FocusDirection.Down) })
+                )
+                OutlinedTextField(
+                    url, { url = it; error = null }, label = { Text("URL M3U / M3U8") },
+                    placeholder = { Text("http://servidor:puerto/lista.m3u") }, singleLine = true,
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                    keyboardActions = KeyboardActions(onDone = { submit() })
+                )
                 error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             }
         },
         confirmButton = {
-            TextButton(onClick = {
-                val clean = url.trim()
-                if (!(clean.startsWith("http://", true) || clean.startsWith("https://", true)))
-                    error = "Introduce una URL http:// o https:// válida."
-                else onAdd(name, clean)
-            }) { Text("Guardar") }
+            TextButton(onClick = { submit() }) { Text("Guardar") }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancelar") } }
     )
@@ -366,24 +382,34 @@ private fun AddEpgUrlDialog(onDismiss: () -> Unit, onAdd: (String, String) -> Un
     var name by remember { mutableStateOf("EPG Doble M") }
     var url by remember { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
+    val focusManager = LocalFocusManager.current
+    fun submit() {
+        val clean = url.trim()
+        if (!(clean.startsWith("http://", true) || clean.startsWith("https://", true)))
+            error = "Introduce una URL http:// o https:// válida."
+        else onAdd(name.trim(), clean)
+    }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Añadir fuente XMLTV por URL") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                OutlinedTextField(name, { name = it }, label = { Text("Nombre") }, singleLine = true)
-                OutlinedTextField(url, { url = it; error = null }, label = { Text("URL XMLTV") },
-                    placeholder = { Text("https://servidor/epg.xml.gz o epg.xml") }, singleLine = true)
+                OutlinedTextField(
+                    name, { name = it }, label = { Text("Nombre") }, singleLine = true,
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
+                    keyboardActions = KeyboardActions(onNext = { focusManager.moveFocus(FocusDirection.Down) })
+                )
+                OutlinedTextField(
+                    url, { url = it; error = null }, label = { Text("URL XMLTV") },
+                    placeholder = { Text("https://servidor/epg.xml.gz o epg.xml") }, singleLine = true,
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                    keyboardActions = KeyboardActions(onDone = { submit() })
+                )
                 error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             }
         },
         confirmButton = {
-            TextButton(onClick = {
-                val clean = url.trim()
-                if (!(clean.startsWith("http://", true) || clean.startsWith("https://", true)))
-                    error = "Introduce una URL http:// o https:// válida."
-                else onAdd(name.trim(), clean)
-            }) { Text("Guardar") }
+            TextButton(onClick = { submit() }) { Text("Guardar") }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancelar") } }
     )
@@ -397,13 +423,22 @@ private fun EditChannelDialog(
 ) {
     var name by remember(channel.url) { mutableStateOf(channel.name) }
     var tvgId by remember(channel.url) { mutableStateOf(channel.tvgId.orEmpty()) }
+    val focusManager = LocalFocusManager.current
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Editar canal") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                OutlinedTextField(name, { name = it }, label = { Text("Nombre del canal") }, singleLine = true)
-                OutlinedTextField(tvgId, { tvgId = it }, label = { Text("tvg-id para la EPG") }, singleLine = true)
+                OutlinedTextField(
+                    name, { name = it }, label = { Text("Nombre del canal") }, singleLine = true,
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
+                    keyboardActions = KeyboardActions(onNext = { focusManager.moveFocus(FocusDirection.Down) })
+                )
+                OutlinedTextField(
+                    tvgId, { tvgId = it }, label = { Text("tvg-id para la EPG") }, singleLine = true,
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                    keyboardActions = KeyboardActions(onDone = { onSave(name, tvgId) })
+                )
                 Text("Introduce el identificador exacto que aparece como id= en el XMLTV de Doble M.",
                     style = MaterialTheme.typography.bodySmall)
             }
