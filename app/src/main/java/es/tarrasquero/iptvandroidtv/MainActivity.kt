@@ -24,18 +24,27 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.focus.FocusDirection
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
@@ -72,6 +81,8 @@ private fun IptvHome() {
     var editingChannel by remember { mutableStateOf<TvChannel?>(null) }
     var loading by remember { mutableStateOf(false) }
     var epgLoading by remember { mutableStateOf(false) }
+    var epgProgress by remember { mutableStateOf(0) }
+    var epgPhase by remember { mutableStateOf("") }
     var channelCount by remember { mutableStateOf(0) }
     var status by remember { mutableStateOf("Añade una lista M3U para comenzar.") }
     var epgStatus by remember { mutableStateOf("Añade una fuente XMLTV por URL o archivo local.") }
@@ -123,18 +134,36 @@ private fun IptvHome() {
             return
         }
         epgLoading = true
+        epgProgress = 0
+        epgPhase = "Preparando importación..."
         epgStatus = "Descargando y procesando la guía XMLTV..."
+        val sourceSnapshot = epgSources.toList()
+        val channelSnapshot = channels.toList()
         Thread {
             try {
-                val programmes = EpgRepository.readProgrammes(context, epgSources.toList())
-                val report = IptvEpgStore.sync(context, channels.toList(), programmes)
+                val programmes = EpgRepository.readProgrammes(context, sourceSnapshot) { phase, percent ->
+                    mainHandler.post {
+                        epgPhase = phase
+                        epgProgress = if (percent < 0) 0 else (percent * 0.75f).toInt().coerceIn(0, 75)
+                    }
+                }
+                mainHandler.post { epgPhase = "Publicando programas en Live Channels..." }
+                val report = IptvEpgStore.sync(context, channelSnapshot, programmes) { done, total ->
+                    mainHandler.post {
+                        epgProgress = 75 + if (total > 0) (done * 25 / total) else 25
+                        epgPhase = "Publicando en Live Channels: " + done + " de " + total + " canales"
+                    }
+                }
                 mainHandler.post {
                     epgLoading = false
+                    epgProgress = 100
+                    epgPhase = "Importación terminada"
                     epgStatus = "EPG: ${report.insertedProgrammes} programas publicados en ${report.matchedChannels} canales. Sin coincidencia tvg-id: ${report.unmatchedChannels}. Comprueba los tvg-id de esos canales."
                 }
             } catch (e: Exception) {
                 mainHandler.post {
                     epgLoading = false
+                    epgPhase = "Importación interrumpida"
                     epgStatus = "Error EPG: ${e.message ?: "no se pudo importar"}"
                 }
             }
@@ -255,7 +284,20 @@ private fun IptvHome() {
                         Text(if (epgLoading) "Importando EPG..." else "Actualizar EPG")
                     }
                     Card(Modifier.fillMaxWidth()) {
-                        Text(epgStatus, Modifier.padding(14.dp), style = MaterialTheme.typography.bodyMedium)
+                        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text(epgStatus, style = MaterialTheme.typography.bodyMedium)
+                            if (epgLoading || epgProgress > 0) {
+                                if (epgLoading && epgProgress == 0) {
+                                    LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                                } else {
+                                    LinearProgressIndicator(progress = epgProgress / 100f, modifier = Modifier.fillMaxWidth())
+                                }
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                    Text(epgPhase, style = MaterialTheme.typography.bodySmall)
+                                    Text(epgProgress.toString() + "%", style = MaterialTheme.typography.bodySmall)
+                                }
+                            }
+                        }
                     }
                     LazyColumn(
                         modifier = Modifier.weight(1f),
@@ -338,24 +380,39 @@ private fun AddPlaylistDialog(onDismiss: () -> Unit, onAdd: (String, String) -> 
     var name by remember { mutableStateOf("") }
     var url by remember { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
+    val firstFieldFocus = remember { FocusRequester() }
+    val secondFieldFocus = remember { FocusRequester() }
+    val confirmFocus = remember { FocusRequester() }
+    LaunchedEffect(Unit) { firstFieldFocus.requestFocus() }
+    fun submit() {
+        val clean = url.trim()
+        if (!(clean.startsWith("http://", true) || clean.startsWith("https://", true)))
+            error = "Introduce una URL http:// o https:// válida."
+        else onAdd(name, clean)
+    }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Añadir lista IPTV") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                OutlinedTextField(name, { name = it }, label = { Text("Nombre de la lista") }, singleLine = true)
-                OutlinedTextField(url, { url = it; error = null }, label = { Text("URL M3U / M3U8") },
-                    placeholder = { Text("http://servidor:puerto/lista.m3u") }, singleLine = true)
+                OutlinedTextField(
+                    name, { name = it }, label = { Text("Nombre de la lista") }, singleLine = true,
+                    modifier = Modifier.focusRequester(firstFieldFocus),
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
+                    keyboardActions = KeyboardActions(onNext = { secondFieldFocus.requestFocus() })
+                )
+                OutlinedTextField(
+                    url, { url = it; error = null }, label = { Text("URL M3U / M3U8") },
+                    placeholder = { Text("http://servidor:puerto/lista.m3u") }, singleLine = true,
+                    modifier = Modifier.focusRequester(secondFieldFocus),
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
+                    keyboardActions = KeyboardActions(onNext = { confirmFocus.requestFocus() })
+                )
                 error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             }
         },
         confirmButton = {
-            TextButton(onClick = {
-                val clean = url.trim()
-                if (!(clean.startsWith("http://", true) || clean.startsWith("https://", true)))
-                    error = "Introduce una URL http:// o https:// válida."
-                else onAdd(name, clean)
-            }) { Text("Guardar") }
+            TextButton(onClick = { submit() }, modifier = Modifier.focusRequester(confirmFocus)) { Text("Guardar") }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancelar") } }
     )
@@ -366,24 +423,39 @@ private fun AddEpgUrlDialog(onDismiss: () -> Unit, onAdd: (String, String) -> Un
     var name by remember { mutableStateOf("EPG Doble M") }
     var url by remember { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
+    val firstFieldFocus = remember { FocusRequester() }
+    val secondFieldFocus = remember { FocusRequester() }
+    val confirmFocus = remember { FocusRequester() }
+    LaunchedEffect(Unit) { firstFieldFocus.requestFocus() }
+    fun submit() {
+        val clean = url.trim()
+        if (!(clean.startsWith("http://", true) || clean.startsWith("https://", true)))
+            error = "Introduce una URL http:// o https:// válida."
+        else onAdd(name.trim(), clean)
+    }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Añadir fuente XMLTV por URL") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                OutlinedTextField(name, { name = it }, label = { Text("Nombre") }, singleLine = true)
-                OutlinedTextField(url, { url = it; error = null }, label = { Text("URL XMLTV") },
-                    placeholder = { Text("https://servidor/epg.xml.gz o epg.xml") }, singleLine = true)
+                OutlinedTextField(
+                    name, { name = it }, label = { Text("Nombre") }, singleLine = true,
+                    modifier = Modifier.focusRequester(firstFieldFocus),
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
+                    keyboardActions = KeyboardActions(onNext = { secondFieldFocus.requestFocus() })
+                )
+                OutlinedTextField(
+                    url, { url = it; error = null }, label = { Text("URL XMLTV") },
+                    placeholder = { Text("https://servidor/epg.xml.gz o epg.xml") }, singleLine = true,
+                    modifier = Modifier.focusRequester(secondFieldFocus),
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
+                    keyboardActions = KeyboardActions(onNext = { confirmFocus.requestFocus() })
+                )
                 error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             }
         },
         confirmButton = {
-            TextButton(onClick = {
-                val clean = url.trim()
-                if (!(clean.startsWith("http://", true) || clean.startsWith("https://", true)))
-                    error = "Introduce una URL http:// o https:// válida."
-                else onAdd(name.trim(), clean)
-            }) { Text("Guardar") }
+            TextButton(onClick = { submit() }, modifier = Modifier.focusRequester(confirmFocus)) { Text("Guardar") }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancelar") } }
     )
@@ -397,18 +469,34 @@ private fun EditChannelDialog(
 ) {
     var name by remember(channel.url) { mutableStateOf(channel.name) }
     var tvgId by remember(channel.url) { mutableStateOf(channel.tvgId.orEmpty()) }
+    val firstFieldFocus = remember { FocusRequester() }
+    val secondFieldFocus = remember { FocusRequester() }
+    val confirmFocus = remember { FocusRequester() }
+    LaunchedEffect(Unit) { firstFieldFocus.requestFocus() }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Editar canal") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                OutlinedTextField(name, { name = it }, label = { Text("Nombre del canal") }, singleLine = true)
-                OutlinedTextField(tvgId, { tvgId = it }, label = { Text("tvg-id para la EPG") }, singleLine = true)
+                OutlinedTextField(
+                    name, { name = it }, label = { Text("Nombre del canal") }, singleLine = true,
+                    modifier = Modifier.focusRequester(firstFieldFocus),
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
+                    keyboardActions = KeyboardActions(onNext = { secondFieldFocus.requestFocus() })
+                )
+                OutlinedTextField(
+                    tvgId, { tvgId = it }, label = { Text("tvg-id para la EPG") }, singleLine = true,
+                    modifier = Modifier.focusRequester(secondFieldFocus),
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
+                    keyboardActions = KeyboardActions(onNext = { confirmFocus.requestFocus() })
+                )
                 Text("Introduce el identificador exacto que aparece como id= en el XMLTV de Doble M.",
                     style = MaterialTheme.typography.bodySmall)
             }
         },
-        confirmButton = { TextButton(onClick = { onSave(name, tvgId) }) { Text("Guardar") } },
+        confirmButton = {
+            TextButton(onClick = { onSave(name, tvgId) }, modifier = Modifier.focusRequester(confirmFocus)) { Text("Guardar") }
+        },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancelar") } }
     )
 }

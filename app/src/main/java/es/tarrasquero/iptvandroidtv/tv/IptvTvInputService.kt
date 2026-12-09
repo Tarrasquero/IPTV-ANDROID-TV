@@ -2,6 +2,7 @@ package es.tarrasquero.iptvandroidtv.tv
 
 import android.media.tv.TvInputManager
 import android.media.tv.TvInputService
+import android.media.tv.TvTrackInfo
 import android.net.Uri
 import android.view.Surface
 import androidx.media3.common.C
@@ -9,6 +10,7 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import androidx.media3.common.VideoSize
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.DefaultRenderersFactory
@@ -59,6 +61,24 @@ class IptvTvInputService : TvInputService() {
                     }
                     PlaybackLog.add(this@IptvTvInputService, "INFO", TAG, "Estado: $state")
                     if (playbackState == Player.STATE_READY) notifyVideoAvailable()
+                }
+
+                override fun onVideoSizeChanged(videoSize: VideoSize) {
+                    val width = videoSize.width
+                    val height = videoSize.height
+                    if (width > 0 && height > 0) {
+                        val trackId = "iptv-video-" + width + "x" + height
+                        val videoTrack = TvTrackInfo.Builder(TvTrackInfo.TYPE_VIDEO, trackId)
+                            .setVideoWidth(width)
+                            .setVideoHeight(height)
+                            .build()
+                        // Publica la resolución real al anfitrión Android TV para que
+                        // pueda consultarse desde la información/pistas del canal.
+                        notifyTracksChanged(listOf(videoTrack))
+                        notifyTrackSelected(TvTrackInfo.TYPE_VIDEO, trackId)
+                        PlaybackLog.add(this@IptvTvInputService, "INFO", TAG,
+                            "Resolución de vídeo real: " + width + "x" + height)
+                    }
                 }
 
                 override fun onPlayerError(error: PlaybackException) {
