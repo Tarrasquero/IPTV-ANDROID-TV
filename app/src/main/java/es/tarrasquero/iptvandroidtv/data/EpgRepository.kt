@@ -140,8 +140,11 @@ object EpgRepository {
                     val totalBytes = querySize(context, uri)
                     context.contentResolver.openInputStream(uri)?.use { stream ->
                         parseXmltv(stream, totalBytes) { percent ->
-                            val overall = ((sourceIndex + percent / 100.0) * 100 / sources.size).toInt().coerceIn(0, 99)
-                            onProgress("Leyendo " + source.name, overall)
+                            if (percent < 0) onProgress("Leyendo XMLTV de " + source.name, -1)
+                            else {
+                                val overall = ((sourceIndex + percent / 100.0) * 100 / sources.size).toInt().coerceIn(0, 99)
+                                onProgress("Leyendo " + source.name, overall)
+                            }
                         }
                     } ?: throw IllegalStateException("No se pudo abrir el archivo")
                 } else {
@@ -158,8 +161,11 @@ object EpgRepository {
                         val totalBytes = connection.contentLengthLong
                         connection.inputStream.use { stream ->
                             parseXmltv(stream, totalBytes) { percent ->
-                                val overall = ((sourceIndex + percent / 100.0) * 100 / sources.size).toInt().coerceIn(0, 99)
-                                onProgress("Descargando y leyendo " + source.name, overall)
+                                if (percent < 0) onProgress("Leyendo XMLTV de " + source.name, -1)
+                                else {
+                                    val overall = ((sourceIndex + percent / 100.0) * 100 / sources.size).toInt().coerceIn(0, 99)
+                                    onProgress("Descargando y leyendo " + source.name, overall)
+                                }
                             }
                         }
                     } finally { connection.disconnect() }
@@ -260,6 +266,7 @@ object EpgRepository {
                             result += EpgProgramme(channel, title, desc, start, end, channelNamesById[channel].orEmpty())
                         }
                         channel = ""
+                        if (totalBytes <= 0L && result.size % 500 == 0) onProgress(-1)
                         if (result.size >= 30000) return result
                     }
                 }
