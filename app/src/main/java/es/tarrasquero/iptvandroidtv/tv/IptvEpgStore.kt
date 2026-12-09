@@ -19,7 +19,7 @@ object IptvEpgStore {
     private const val OWN_MARKER = "iptv-android-tv-xmltv"
     private val NON_ALPHANUMERIC = Regex("[^a-z0-9]")
 
-    fun sync(context: Context, channels: List<TvChannel>, programmes: List<EpgProgramme>): EpgSyncResult {
+    fun sync(context: Context, channels: List<TvChannel>, programmes: List<EpgProgramme>, onProgress: (Int, Int) -> Unit = { _, _ -> }): EpgSyncResult {
         val manager = context.getSystemService(TvInputManager::class.java)
             ?: throw IllegalStateException("Android TV no ofrece TvInputManager")
         val input = manager.tvInputList.firstOrNull {
@@ -60,8 +60,11 @@ object IptvEpgStore {
         var matchedChannels = 0
         var unmatchedChannels = 0
 
-        channels.forEach { channel ->
-            val channelId = channelRows[channel.url.trim()] ?: return@forEach
+        channels.forEachIndexed { index, channel ->
+            val channelId = channelRows[channel.url.trim()] ?: run {
+                onProgress(index + 1, channels.size)
+                return@forEachIndexed
+            }
             val programsUri = TvContract.buildProgramsUriForChannel(channelId)
 
             val oldIds = mutableListOf<Long>()
@@ -101,7 +104,8 @@ object IptvEpgStore {
 
             if (matching.isEmpty()) {
                 unmatchedChannels++
-                return@forEach
+                onProgress(index + 1, channels.size)
+                return@forEachIndexed
             }
             matchedChannels++
 
@@ -120,6 +124,7 @@ object IptvEpgStore {
                 }
             }.toTypedArray()
             inserted += resolver.bulkInsert(TvContract.Programs.CONTENT_URI, values)
+            onProgress(index + 1, channels.size)
         }
         return EpgSyncResult(inserted, matchedChannels, unmatchedChannels)
     }
