@@ -43,13 +43,22 @@ object PlaybackLog {
     private const val KEY = "entries"
     private const val MAX_ENTRIES = 250
 
+    private fun redactPrivateData(message: String): String {
+        var safe = Regex("(?i)\\b(?:https?|rtsp|acestream)://[^\\s\\\"'<>]+")
+            .replace(message, "[URL privada]")
+        safe = Regex("(?i)(password|passwd|token|username|authorization)\\s*[:=]\\s*[^\\s,;]+")
+            .replace(safe) { it.groupValues[1] + "=[dato privado]" }
+        return safe
+    }
+
     @Synchronized
     fun add(context: Context, level: String, tag: String, message: String) {
+        val safeMessage = redactPrivateData(message)
         val p = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val old = p.getString(KEY, "").orEmpty()
         val stamp = java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss", java.util.Locale.getDefault())
             .format(java.util.Date())
-        val lines = (old.lines().filter { it.isNotBlank() } + "$stamp [$level] $tag: $message")
+        val lines = (old.lines().filter { it.isNotBlank() } + "$stamp [$level] $tag: $safeMessage")
             .takeLast(MAX_ENTRIES)
         p.edit().putString(KEY, lines.joinToString("\n")).apply()
     }
