@@ -159,7 +159,7 @@ private fun IptvHome() {
                     merged.isEmpty() && failedSources > 0 -> "No se pudo descargar ninguna fuente ($failedSources errores). Se conserva la parrilla anterior."
                     merged.isEmpty() -> "La actualización no contiene canales. Se conserva la parrilla anterior."
                     failedSources > 0 -> "Actualización parcial: ${merged.size} canales; fuentes con error: $failedSources. La parrilla anterior se conserva."
-                    else -> "Actualizados: $published canales publicados en Live Channels. Se conservan los canales anteriores y los duplicados."
+                    else -> "Actualizados: $published canales publicados en Live Channels. Se conservan los canales anteriores distintos y se eliminan los duplicados."
                 }
             }
         }.start()
