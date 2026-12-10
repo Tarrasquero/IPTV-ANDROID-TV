@@ -21,7 +21,9 @@ object IptvChannelStore {
 
         val resolver = context.contentResolver
         val inputChannelsUri = TvContract.buildChannelsUriForInput(inputInfo.id)
-        val existing = linkedMapOf<String, Long>()
+        // Puede haber varias filas antiguas con la misma URL. Guardamos todos sus IDs
+        // para conservar una sola y retirar las copias que dejó una sincronización previa.
+        val existing = linkedMapOf<String, MutableList<Long>>()
 
         resolver.query(
             inputChannelsUri,
@@ -32,7 +34,7 @@ object IptvChannelStore {
             val dataColumn = cursor.getColumnIndexOrThrow(TvContract.Channels.COLUMN_INTERNAL_PROVIDER_DATA)
             while (cursor.moveToNext()) {
                 val url = cursor.getBlob(dataColumn)?.toString(Charsets.UTF_8).orEmpty()
-                if (url.isNotBlank()) existing[url] = cursor.getLong(idColumn)
+                if (url.isNotBlank()) existing.getOrPut(url) { mutableListOf() }.add(cursor.getLong(idColumn))
             }
         }
 
@@ -48,24 +50,28 @@ object IptvChannelStore {
                 put(TvContract.Channels.COLUMN_TYPE, TvContract.Channels.TYPE_OTHER)
                 put(TvContract.Channels.COLUMN_INTERNAL_PROVIDER_DATA, url.toByteArray(Charsets.UTF_8))
             }
-            val channelId = existing[url] ?: run {
+            val ids = existing[url]
+            val channelId = ids?.firstOrNull() ?: run {
                 val inserted = resolver.insert(TvContract.Channels.CONTENT_URI, values)
                     ?: throw IllegalStateException("Android TV no devolvió la URI del canal: ${channel.name}")
-                inserted.lastPathSegment?.toLongOrNull()
+                val newId = inserted.lastPathSegment?.toLongOrNull()
                     ?: throw IllegalStateException("Android TV devolvió un identificador de canal no válido")
+                existing[url] = mutableListOf(newId)
+                newId
             }
-            if (existing[url] != null) {
-                resolver.update(TvContract.buildChannelUri(channelId), values, null, null)
-            } else {
-                existing[url] = channelId
-            }
+            resolver.update(TvContract.buildChannelUri(channelId), values, null, null)
             channel.logo?.trim()?.takeIf { it.startsWith("http://", true) || it.startsWith("https://", true) }
                 ?.let { saveLogo(context, channelId, it) }
         }
 
-        existing.forEach { (url, id) ->
-            if (url !in retained && id > 0L) {
-                resolver.delete(TvContract.buildChannelUri(id), null, null)
+        // Limpieza idempotente: elimina URLs que ya no están en la lista y todas
+        // las filas repetidas de una URL conservando únicamente el primer ID.
+        existing.forEach { (url, ids) ->
+            val keepId = if (url in retained) ids.firstOrNull() else null
+            ids.forEach { id ->
+                if (id > 0L && id != keepId) {
+                    resolver.delete(TvContract.buildChannelUri(id), null, null)
+                }
             }
         }
         return retained.size
