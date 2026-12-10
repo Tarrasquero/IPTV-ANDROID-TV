@@ -11,6 +11,8 @@ import java.net.HttpURLConnection
 import java.net.URL
 
 object IptvChannelStore {
+    private const val DUPLICATE_MARKER = "\n#iptv-entry="
+
     fun sync(context: Context, channels: List<TvChannel>, preserveExistingChannels: Boolean = false): Int {
         val inputManager = context.getSystemService(TvInputManager::class.java)
             ?: throw IllegalStateException("Android TV no ofrece TvInputManager")
@@ -37,9 +39,16 @@ object IptvChannelStore {
         }
 
         val retained = mutableSetOf<String>()
+        val occurrences = mutableMapOf<String, Int>()
         channels.forEachIndexed { index, channel ->
-            val url = channel.url.trim()
-            if (url.isBlank() || !retained.add(url)) return@forEachIndexed
+            val streamUrl = channel.url.trim()
+            if (streamUrl.isBlank()) return@forEachIndexed
+            val occurrence = (occurrences[streamUrl] ?: 0) + 1
+            occurrences[streamUrl] = occurrence
+            // Store a unique private provider key per occurrence while keeping the
+            // actual playback URL recoverable and unchanged.
+            val url = if (occurrence == 1) streamUrl else streamUrl + DUPLICATE_MARKER + occurrence
+            retained.add(url)
             val values = ContentValues().apply {
                 put(TvContract.Channels.COLUMN_INPUT_ID, inputInfo.id)
                 put(TvContract.Channels.COLUMN_DISPLAY_NAME, channel.name)
@@ -106,5 +115,6 @@ object IptvChannelStore {
         )?.use { cursor ->
             if (!cursor.moveToFirst()) null
             else cursor.getBlob(0)?.toString(Charsets.UTF_8)
+                ?.substringBefore(DUPLICATE_MARKER)
         }
 }
