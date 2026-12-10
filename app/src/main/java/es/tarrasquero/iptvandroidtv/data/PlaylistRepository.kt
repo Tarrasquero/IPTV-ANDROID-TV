@@ -108,8 +108,13 @@ object PlaylistRepository {
         }
     }
 
-    // Each playlist entry is meaningful: same URL can have a different name, group,
-    // logo, EPG mapping or headers in a future version. Never deduplicate here.
-    fun mergeChannels(channelGroups: List<List<TvChannel>>): List<TvChannel> =
-        channelGroups.flatten().filter { it.url.isNotBlank() }
+    // A stream URL identifies a channel entry across merged playlists. Keep the first
+    // occurrence and preserve its metadata; same-name channels with different URLs remain.
+    fun mergeChannels(channelGroups: List<List<TvChannel>>): List<TvChannel> {
+        val seenUrls = mutableSetOf<String>()
+        return channelGroups.flatten().filter { channel ->
+            val key = channel.url.trim()
+            key.isNotBlank() && seenUrls.add(key)
+        }
+    }
 }
