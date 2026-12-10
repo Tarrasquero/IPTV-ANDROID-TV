@@ -11,7 +11,7 @@ import java.net.HttpURLConnection
 import java.net.URL
 
 object IptvChannelStore {
-    fun sync(context: Context, channels: List<TvChannel>): Int {
+    fun sync(context: Context, channels: List<TvChannel>, preserveExistingChannels: Boolean = false): Int {
         val inputManager = context.getSystemService(TvInputManager::class.java)
             ?: throw IllegalStateException("Android TV no ofrece TvInputManager")
         val inputInfo = inputManager.tvInputList.firstOrNull {
@@ -63,9 +63,11 @@ object IptvChannelStore {
                 ?.let { saveLogo(context, channelId, it) }
         }
 
-        existing.forEach { (url, id) ->
-            if (url !in retained && id > 0L) {
-                resolver.delete(TvContract.buildChannelUri(id), null, null)
+        if (!preserveExistingChannels) {
+            existing.forEach { (url, id) ->
+                if (url !in retained && id > 0L) {
+                    resolver.delete(TvContract.buildChannelUri(id), null, null)
+                }
             }
         }
         return retained.size
