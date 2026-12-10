@@ -52,6 +52,7 @@ import androidx.compose.ui.unit.dp
 import es.tarrasquero.iptvandroidtv.data.ChannelOverride
 import es.tarrasquero.iptvandroidtv.data.EpgRepository
 import es.tarrasquero.iptvandroidtv.data.EpgSource
+import es.tarrasquero.iptvandroidtv.data.PlaylistRefreshScheduler
 import es.tarrasquero.iptvandroidtv.data.PlaylistRepository
 import es.tarrasquero.iptvandroidtv.data.PlaylistSource
 import es.tarrasquero.iptvandroidtv.data.TvChannel
@@ -61,6 +62,7 @@ import es.tarrasquero.iptvandroidtv.tv.IptvEpgStore
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        PlaylistRefreshScheduler.ensureScheduled(this)
         setContent { MaterialTheme { IptvHome() } }
     }
 }
@@ -114,7 +116,10 @@ private fun IptvHome() {
     }
     var epgStatus by remember { mutableStateOf("Añade una fuente XMLTV por URL o archivo local.") }
 
-    fun persistPlaylists() = PlaylistRepository.saveSources(context, sources)
+    fun persistPlaylists() {
+        PlaylistRepository.saveSources(context, sources)
+        if (sources.any { it.enabled }) PlaylistRefreshScheduler.requestImmediate(context)
+    }
     fun persistEpg() = EpgRepository.saveSources(context, epgSources)
 
     fun refreshPlaylists() {
