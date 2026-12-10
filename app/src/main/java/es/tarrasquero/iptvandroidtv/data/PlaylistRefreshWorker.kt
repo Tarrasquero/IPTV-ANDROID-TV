@@ -105,7 +105,7 @@ class PlaylistRefreshWorker(
             android.util.Log.i("PlaylistRefreshWorker", summary)
             Result.success()
         } catch (e: Exception) {
-            android.util.Log.e("PlaylistRefreshWorker", "No se pudieron publicar los canales", e)
+            android.util.Log.e("PlaylistRefreshWorker", "No se pudieron publicar los canales.")
             Result.retry()
         }
     }
