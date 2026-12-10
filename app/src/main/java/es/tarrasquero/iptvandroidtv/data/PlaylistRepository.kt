@@ -108,11 +108,13 @@ object PlaylistRepository {
         }
     }
 
+    // A stream URL identifies a channel entry across merged playlists. Keep the first
+    // occurrence and preserve its metadata; same-name channels with different URLs remain.
     fun mergeChannels(channelGroups: List<List<TvChannel>>): List<TvChannel> {
-        val seen = HashSet<String>()
+        val seenUrls = mutableSetOf<String>()
         return channelGroups.flatten().filter { channel ->
             val key = channel.url.trim()
-            key.isNotEmpty() && seen.add(key)
+            key.isNotBlank() && seenUrls.add(key)
         }
     }
 }

@@ -52,6 +52,7 @@ import androidx.compose.ui.unit.dp
 import es.tarrasquero.iptvandroidtv.data.ChannelOverride
 import es.tarrasquero.iptvandroidtv.data.EpgRepository
 import es.tarrasquero.iptvandroidtv.data.EpgSource
+import es.tarrasquero.iptvandroidtv.data.PlaylistRefreshScheduler
 import es.tarrasquero.iptvandroidtv.data.PlaylistRepository
 import es.tarrasquero.iptvandroidtv.data.PlaylistSource
 import es.tarrasquero.iptvandroidtv.data.TvChannel
@@ -61,6 +62,7 @@ import es.tarrasquero.iptvandroidtv.tv.IptvEpgStore
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        PlaylistRefreshScheduler.ensureScheduled(this)
         setContent { MaterialTheme { IptvHome() } }
     }
 }
@@ -114,7 +116,10 @@ private fun IptvHome() {
     }
     var epgStatus by remember { mutableStateOf("Añade una fuente XMLTV por URL o archivo local.") }
 
-    fun persistPlaylists() = PlaylistRepository.saveSources(context, sources)
+    fun persistPlaylists() {
+        PlaylistRepository.saveSources(context, sources)
+        if (sources.any { it.enabled }) PlaylistRefreshScheduler.requestImmediate(context)
+    }
     fun persistEpg() = EpgRepository.saveSources(context, epgSources)
 
     fun refreshPlaylists() {
@@ -129,24 +134,33 @@ private fun IptvHome() {
         status = "Descargando ${active.size} lista(s)..."
         Thread {
             val groups = mutableListOf<List<TvChannel>>()
-            val errors = mutableListOf<String>()
+            var failedSources = 0
+            var publishFailed = false
             active.forEach { source ->
                 try { groups += PlaylistRepository.downloadChannels(source, PlaybackSettings.load(context)) }
-                catch (e: Exception) { errors += "${source.name}: ${e.message ?: "error de descarga"}" }
+                catch (_: Exception) { failedSources++ }
             }
             val merged = EpgRepository.applyOverrides(context, PlaylistRepository.mergeChannels(groups))
             var published = 0
             if (merged.isNotEmpty()) {
-                try { published = IptvChannelStore.sync(context, merged) }
-                catch (e: Exception) { errors += "Live Channels: ${e.message ?: "error al publicar"}" }
+                try { published = IptvChannelStore.sync(context, merged, preserveExistingChannels = true) }
+                catch (_: Exception) { publishFailed = true }
             }
             mainHandler.post {
-                channels.clear()
-                channels.addAll(merged)
-                channelCount = merged.size
+                // A failed or empty refresh must not clear the in-app lineup either.
+                if (merged.isNotEmpty()) {
+                    channels.clear()
+                    channels.addAll(merged)
+                    channelCount = merged.size
+                }
                 loading = false
-                status = if (errors.isEmpty()) "Actualizados: $published canales publicados en Live Channels."
-                    else "Importados ${merged.size}; publicados $published. ${errors.joinToString(" | ")}"
+                status = when {
+                    publishFailed -> "No se pudieron publicar los canales. Se conserva la parrilla anterior."
+                    merged.isEmpty() && failedSources > 0 -> "No se pudo descargar ninguna fuente ($failedSources errores). Se conserva la parrilla anterior."
+                    merged.isEmpty() -> "La actualización no contiene canales. Se conserva la parrilla anterior."
+                    failedSources > 0 -> "Actualización parcial: ${merged.size} canales; fuentes con error: $failedSources. La parrilla anterior se conserva."
+                    else -> "Actualizados: $published canales publicados en Live Channels. Se conservan los canales anteriores distintos y se eliminan los duplicados."
+                }
             }
         }.start()
     }
@@ -240,6 +254,8 @@ private fun IptvHome() {
                             Text("Canales disponibles: $channelCount")
                             Text(status, style = MaterialTheme.typography.bodySmall)
                             Text("Fuentes activas: ${sources.count { it.enabled }} de ${sources.size}",
+                                style = MaterialTheme.typography.bodySmall)
+                            Text("Actualización automática cada 6 horas, cuando haya conexión.",
                                 style = MaterialTheme.typography.bodySmall)
                         }
                     }
