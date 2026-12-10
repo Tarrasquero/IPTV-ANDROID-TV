@@ -147,12 +147,17 @@ private fun IptvHome() {
                 catch (_: Exception) { publishFailed = true }
             }
             mainHandler.post {
-                channels.clear()
-                channels.addAll(merged)
-                channelCount = merged.size
+                // A failed or empty refresh must not clear the in-app lineup either.
+                if (merged.isNotEmpty()) {
+                    channels.clear()
+                    channels.addAll(merged)
+                    channelCount = merged.size
+                }
                 loading = false
                 status = when {
-                    publishFailed -> "Importados ${merged.size}; no se pudieron publicar los canales. La parrilla anterior se conserva."
+                    publishFailed -> "No se pudieron publicar los canales. Se conserva la parrilla anterior."
+                    merged.isEmpty() && failedSources > 0 -> "No se pudo descargar ninguna fuente ($failedSources errores). Se conserva la parrilla anterior."
+                    merged.isEmpty() -> "La actualización no contiene canales. Se conserva la parrilla anterior."
                     failedSources > 0 -> "Actualización parcial: ${merged.size} canales; fuentes con error: $failedSources. La parrilla anterior se conserva."
                     else -> "Actualizados: $published canales publicados en Live Channels. Se conservan los canales anteriores y los duplicados."
                 }
