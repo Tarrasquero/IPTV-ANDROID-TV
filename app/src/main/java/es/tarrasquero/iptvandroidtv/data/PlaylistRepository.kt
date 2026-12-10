@@ -108,11 +108,8 @@ object PlaylistRepository {
         }
     }
 
-    fun mergeChannels(channelGroups: List<List<TvChannel>>): List<TvChannel> {
-        val seen = HashSet<String>()
-        return channelGroups.flatten().filter { channel ->
-            val key = channel.url.trim()
-            key.isNotEmpty() && seen.add(key)
-        }
-    }
+    // Each playlist entry is meaningful: same URL can have a different name, group,
+    // logo, EPG mapping or headers in a future version. Never deduplicate here.
+    fun mergeChannels(channelGroups: List<List<TvChannel>>): List<TvChannel> =
+        channelGroups.flatten().filter { it.url.isNotBlank() }
 }
