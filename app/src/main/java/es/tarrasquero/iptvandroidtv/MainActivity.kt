@@ -134,24 +134,28 @@ private fun IptvHome() {
         status = "Descargando ${active.size} lista(s)..."
         Thread {
             val groups = mutableListOf<List<TvChannel>>()
-            val errors = mutableListOf<String>()
+            var failedSources = 0
+            var publishFailed = false
             active.forEach { source ->
                 try { groups += PlaylistRepository.downloadChannels(source, PlaybackSettings.load(context)) }
-                catch (e: Exception) { errors += "${source.name}: ${e.message ?: "error de descarga"}" }
+                catch (_: Exception) { failedSources++ }
             }
             val merged = EpgRepository.applyOverrides(context, PlaylistRepository.mergeChannels(groups))
             var published = 0
             if (merged.isNotEmpty()) {
-                try { published = IptvChannelStore.sync(context, merged) }
-                catch (e: Exception) { errors += "Live Channels: ${e.message ?: "error al publicar"}" }
+                try { published = IptvChannelStore.sync(context, merged, preserveExistingChannels = true) }
+                catch (_: Exception) { publishFailed = true }
             }
             mainHandler.post {
                 channels.clear()
                 channels.addAll(merged)
                 channelCount = merged.size
                 loading = false
-                status = if (errors.isEmpty()) "Actualizados: $published canales publicados en Live Channels."
-                    else "Importados ${merged.size}; publicados $published. ${errors.joinToString(" | ")}"
+                status = when {
+                    publishFailed -> "Importados ${merged.size}; no se pudieron publicar los canales. La parrilla anterior se conserva."
+                    failedSources > 0 -> "Actualización parcial: ${merged.size} canales; fuentes con error: $failedSources. La parrilla anterior se conserva."
+                    else -> "Actualizados: $published canales publicados en Live Channels. Se conservan los canales anteriores y los duplicados."
+                }
             }
         }.start()
     }
