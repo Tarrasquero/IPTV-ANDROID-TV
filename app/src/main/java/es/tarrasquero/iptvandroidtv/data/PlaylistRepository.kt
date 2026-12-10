@@ -90,14 +90,21 @@ object PlaylistRepository {
                 output.toString().removePrefix("\uFEFF")
             }
 
-            if (!text.contains("#EXTM3U", ignoreCase = true)) {
-                throw IllegalArgumentException("La dirección no parece contener una lista M3U válida")
-            }
-            return M3uParser.parse(text).map { channel ->
-                channel.copy(url = AceStreamUrl.resolve(channel.url, settings))
-            }
+            return parsePlaylistText(text, settings)
         } finally {
             connection.disconnect()
+        }
+    }
+
+    fun parsePlaylistText(text: String, settings: es.tarrasquero.iptvandroidtv.PlaybackSettings = es.tarrasquero.iptvandroidtv.PlaybackSettings()): List<TvChannel> {
+        require(text.toByteArray(Charsets.UTF_8).size <= MAX_PLAYLIST_BYTES) {
+            "La lista supera el límite de tamaño permitido"
+        }
+        require(text.contains("#EXTM3U", ignoreCase = true)) {
+            "La dirección no parece contener una lista M3U válida"
+        }
+        return M3uParser.parse(text.removePrefix("\uFEFF")).map { channel ->
+            channel.copy(url = AceStreamUrl.resolve(channel.url, settings))
         }
     }
 
