@@ -102,7 +102,7 @@ private fun IptvHome() {
                     channels.clear()
                     channels.addAll(merged)
                     channelCount = merged.size
-                    status = "Importados ${imported.size} canales desde la comprobación manual. Pulsa «Actualizar listas» para actualizar las demás fuentes."
+                    status = "Importados ${imported.size} canales desde la comprobación manual y añadidos a Live Channels. Esta importación manual no sustituye la descarga normal de la fuente."
                     Thread {
                         try { IptvChannelStore.sync(context, merged) } catch (_: Exception) { }
                     }.start()
