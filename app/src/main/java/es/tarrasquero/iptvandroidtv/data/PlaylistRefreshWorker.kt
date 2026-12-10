@@ -90,7 +90,7 @@ class PlaylistRefreshWorker(
         }
 
         return try {
-            val published = IptvChannelStore.sync(applicationContext, merged)
+            val published = IptvChannelStore.sync(applicationContext, merged, preserveExistingChannels = true)
             val summary = if (errors.isEmpty()) {
                 "Actualización automática correcta: $published canales."
             } else {
