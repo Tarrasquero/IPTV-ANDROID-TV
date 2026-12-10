@@ -73,22 +73,13 @@ private fun PlaybackSettingsScreen() {
                 })
             }
 
-            Text("Códec de vídeo preferido", style = MaterialTheme.typography.titleMedium)
+            Text("Códec de vídeo", style = MaterialTheme.typography.titleMedium)
             Text(
-                "Elige una preferencia cuando la emisión ofrezca varias pistas. Automático es lo recomendado; la disponibilidad depende del hardware y de los decodificadores del dispositivo.",
+                "Selección automática activada. Se probarán las pistas compatibles que anuncie cada emisión. Las preferencias manuales quedan desactivadas temporalmente para evitar que un formato no compatible impida reproducir.",
                 style = MaterialTheme.typography.bodySmall
             )
-            listOf(
-                listOf("auto" to "Automático", "h264" to "H.264 / AVC", "hevc" to "H.265 / HEVC", "vp9" to "VP9"),
-                listOf("av1" to "AV1", "mpeg2" to "MPEG-2", "mpeg4" to "MPEG-4", "h263" to "H.263")
-            ).forEach { codecRow ->
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    codecRow.forEach { (key, label) ->
-                        Button(onClick = { update(settings.copy(preferredVideo = key)) }) {
-                            Text(if (settings.preferredVideo == key) "✓ $label" else label)
-                        }
-                    }
-                }
+            Button(onClick = { update(settings.copy(preferredVideo = "auto")) }) {
+                Text("✓ Automático (recomendado)")
             }
             Text("Códec de audio preferido", style = MaterialTheme.typography.titleMedium)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
