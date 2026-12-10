@@ -15,6 +15,7 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.extractor.DefaultExtractorsFactory
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.datasource.DefaultHttpDataSource
 import es.tarrasquero.iptvandroidtv.PlaybackLog
@@ -39,7 +40,7 @@ class IptvTvInputService : TvInputService() {
             .setReadTimeoutMs(30000)
             .setAllowCrossProtocolRedirects(true)
             .setDefaultRequestProperties(mapOf("Accept" to "*/*", "Connection" to "keep-alive"))
-        private val mediaSourceFactory = DefaultMediaSourceFactory(httpFactory)
+        private val mediaSourceFactory = DefaultMediaSourceFactory(httpFactory, DefaultExtractorsFactory())
         private val renderersFactory = DefaultRenderersFactory(this@IptvTvInputService)
             .setEnableDecoderFallback(settings.decoderFallback)
         private val player = ExoPlayer.Builder(this@IptvTvInputService, renderersFactory)
@@ -111,8 +112,9 @@ class IptvTvInputService : TvInputService() {
                 lowerUrl.endsWith(".mpd") -> MimeTypes.APPLICATION_MPD
                 else -> null
             }
+            val mimeLabel = mimeType ?: "automático"
             PlaybackLog.add(this@IptvTvInputService, "INFO", TAG,
-                "Sintonizando canal=${channelId}, protocolo=${Uri.parse(cleanUrl).scheme}, mime=${mimeType ?: "automático"}")
+                "Sintonizando canal=${channelId}, protocolo=${Uri.parse(cleanUrl).scheme}, mime=$mimeLabel")
 
             player.stop()
             player.clearMediaItems()
@@ -122,14 +124,14 @@ class IptvTvInputService : TvInputService() {
 
             val trackBuilder = player.trackSelectionParameters.buildUpon()
             when (settings.preferredVideo) {
-                "h264" -> trackBuilder.setPreferredVideoMimeType(MimeTypes.VIDEO_H264)
-                "hevc" -> trackBuilder.setPreferredVideoMimeType(MimeTypes.VIDEO_H265)
-                else -> Unit
+                "h264" -> trackBuilder.setPreferredVideoMimeTypes(listOf(MimeTypes.VIDEO_H264))
+                "hevc" -> trackBuilder.setPreferredVideoMimeTypes(listOf(MimeTypes.VIDEO_H265))
+                else -> trackBuilder.setPreferredVideoMimeTypes(emptyList())
             }
             when (settings.preferredAudio) {
-                "aac" -> trackBuilder.setPreferredAudioMimeType(MimeTypes.AUDIO_AAC)
-                "ac3" -> trackBuilder.setPreferredAudioMimeType(MimeTypes.AUDIO_AC3)
-                else -> Unit
+                "aac" -> trackBuilder.setPreferredAudioMimeTypes(listOf(MimeTypes.AUDIO_AAC))
+                "ac3" -> trackBuilder.setPreferredAudioMimeTypes(listOf(MimeTypes.AUDIO_AC3))
+                else -> trackBuilder.setPreferredAudioMimeTypes(emptyList())
             }
             player.trackSelectionParameters = trackBuilder.build()
             player.setMediaItem(item)
