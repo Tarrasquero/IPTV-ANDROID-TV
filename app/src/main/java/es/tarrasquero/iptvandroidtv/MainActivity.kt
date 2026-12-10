@@ -1,5 +1,6 @@
 package es.tarrasquero.iptvandroidtv
 
+import android.app.Activity
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
@@ -85,6 +86,32 @@ private fun IptvHome() {
     var epgPhase by remember { mutableStateOf("") }
     var channelCount by remember { mutableStateOf(0) }
     var status by remember { mutableStateOf("Añade una lista M3U para comenzar.") }
+    val cloudflareLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        if (result.resultCode == Activity.RESULT_OK) {
+            val fileName = result.data?.getStringExtra(CloudflareCheckActivity.EXTRA_RESULT_FILE)
+            if (!fileName.isNullOrBlank()) {
+                try {
+                    val m3uText = context.cacheDir.resolve(fileName).readText(Charsets.UTF_8)
+                    context.cacheDir.resolve(fileName).delete()
+                    val imported = PlaylistRepository.parsePlaylistText(m3uText, PlaybackSettings.load(context))
+                    val merged = EpgRepository.applyOverrides(
+                        context, PlaylistRepository.mergeChannels(listOf(channels.toList(), imported))
+                    )
+                    channels.clear()
+                    channels.addAll(merged)
+                    channelCount = merged.size
+                    status = "Importados ${imported.size} canales desde la comprobación manual. Pulsa «Actualizar listas» para actualizar las demás fuentes."
+                    Thread {
+                        try { IptvChannelStore.sync(context, merged) } catch (_: Exception) { }
+                    }.start()
+                } catch (e: Exception) {
+                    status = "No se pudo importar el contenido M3U: ${e.message ?: "error de lectura"}"
+                }
+            }
+        }
+    }
     var epgStatus by remember { mutableStateOf("Añade una fuente XMLTV por URL o archivo local.") }
 
     fun persistPlaylists() = PlaylistRepository.saveSources(context, sources)
@@ -235,6 +262,12 @@ private fun IptvHome() {
                                         })
                                     }
                                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                                        TextButton(onClick = {
+                                            cloudflareLauncher.launch(
+                                                Intent(context, CloudflareCheckActivity::class.java)
+                                                    .putExtra(CloudflareCheckActivity.EXTRA_URL, source.url)
+                                            )
+                                        }) { Text("Comprobar acceso") }
                                         TextButton(onClick = {
                                             sources.removeAll { it.id == source.id }; persistPlaylists()
                                         }) { Text("Eliminar") }
