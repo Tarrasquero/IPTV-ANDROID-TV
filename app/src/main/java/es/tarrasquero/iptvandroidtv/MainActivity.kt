@@ -246,6 +246,8 @@ private fun IptvHome() {
                             Text(status, style = MaterialTheme.typography.bodySmall)
                             Text("Fuentes activas: ${sources.count { it.enabled }} de ${sources.size}",
                                 style = MaterialTheme.typography.bodySmall)
+                            Text("Actualización automática cada 6 horas, cuando haya conexión.",
+                                style = MaterialTheme.typography.bodySmall)
                         }
                     }
                     LazyColumn(
