@@ -23,7 +23,10 @@ object IptvChannelStore {
 
         val resolver = context.contentResolver
         val inputChannelsUri = TvContract.buildChannelsUriForInput(inputInfo.id)
+        // Older versions encoded repeated URLs with a private marker. Collapse those
+        // persisted rows by their real stream URL before synchronizing the new lineup.
         val existing = linkedMapOf<String, Long>()
+        val duplicateChannelIds = mutableListOf<Long>()
 
         resolver.query(
             inputChannelsUri,
@@ -33,40 +36,48 @@ object IptvChannelStore {
             val idColumn = cursor.getColumnIndexOrThrow(TvContract.Channels._ID)
             val dataColumn = cursor.getColumnIndexOrThrow(TvContract.Channels.COLUMN_INTERNAL_PROVIDER_DATA)
             while (cursor.moveToNext()) {
-                val url = cursor.getBlob(dataColumn)?.toString(Charsets.UTF_8).orEmpty()
-                if (url.isNotBlank()) existing[url] = cursor.getLong(idColumn)
+                val id = cursor.getLong(idColumn)
+                val storedValue = cursor.getBlob(dataColumn)?.toString(Charsets.UTF_8).orEmpty()
+                val streamUrl = storedValue.substringBefore(DUPLICATE_MARKER).trim()
+                if (streamUrl.isBlank()) continue
+                if (existing.containsKey(streamUrl)) {
+                    duplicateChannelIds += id
+                } else {
+                    existing[streamUrl] = id
+                }
             }
         }
 
+        // Remove legacy duplicates even during a partial refresh. The preservation
+        // option protects old, distinct channels; it must never preserve duplicates.
+        duplicateChannelIds.forEach { id ->
+            if (id > 0L) resolver.delete(TvContract.buildChannelUri(id), null, null)
+        }
+
+        val uniqueChannels = channels.filter { it.url.isNotBlank() }.distinctBy { it.url.trim() }
         val retained = mutableSetOf<String>()
-        val occurrences = mutableMapOf<String, Int>()
-        channels.forEachIndexed { index, channel ->
+        uniqueChannels.forEachIndexed { index, channel ->
             val streamUrl = channel.url.trim()
-            if (streamUrl.isBlank()) return@forEachIndexed
-            val occurrence = (occurrences[streamUrl] ?: 0) + 1
-            occurrences[streamUrl] = occurrence
-            // Store a unique private provider key per occurrence while keeping the
-            // actual playback URL recoverable and unchanged.
-            val url = if (occurrence == 1) streamUrl else streamUrl + DUPLICATE_MARKER + occurrence
-            retained.add(url)
+            retained.add(streamUrl)
             val values = ContentValues().apply {
                 put(TvContract.Channels.COLUMN_INPUT_ID, inputInfo.id)
                 put(TvContract.Channels.COLUMN_DISPLAY_NAME, channel.name)
                 put(TvContract.Channels.COLUMN_DISPLAY_NUMBER, (index + 1).toString())
                 put(TvContract.Channels.COLUMN_SERVICE_TYPE, TvContract.Channels.SERVICE_TYPE_AUDIO_VIDEO)
                 put(TvContract.Channels.COLUMN_TYPE, TvContract.Channels.TYPE_OTHER)
-                put(TvContract.Channels.COLUMN_INTERNAL_PROVIDER_DATA, url.toByteArray(Charsets.UTF_8))
+                // Store only the real URL; no synthetic duplicate suffix is needed.
+                put(TvContract.Channels.COLUMN_INTERNAL_PROVIDER_DATA, streamUrl.toByteArray(Charsets.UTF_8))
             }
-            val channelId = existing[url] ?: run {
+            val channelId = existing[streamUrl] ?: run {
                 val inserted = resolver.insert(TvContract.Channels.CONTENT_URI, values)
                     ?: throw IllegalStateException("Android TV no devolvió la URI del canal: ${channel.name}")
                 inserted.lastPathSegment?.toLongOrNull()
                     ?: throw IllegalStateException("Android TV devolvió un identificador de canal no válido")
             }
-            if (existing[url] != null) {
+            if (existing[streamUrl] != null) {
                 resolver.update(TvContract.buildChannelUri(channelId), values, null, null)
             } else {
-                existing[url] = channelId
+                existing[streamUrl] = channelId
             }
             channel.logo?.trim()?.takeIf { it.startsWith("http://", true) || it.startsWith("https://", true) }
                 ?.let { saveLogo(context, channelId, it) }
