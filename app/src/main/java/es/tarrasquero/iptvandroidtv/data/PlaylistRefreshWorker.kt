@@ -64,14 +64,15 @@ class PlaylistRefreshWorker(
         if (sources.isEmpty()) return Result.success()
 
         val groups = mutableListOf<List<TvChannel>>()
-        val errors = mutableListOf<String>()
+        var failedSources = 0
         val settings = PlaybackSettings.load(applicationContext)
 
         sources.forEach { source ->
             try {
                 groups += PlaylistRepository.downloadChannels(source, settings)
-            } catch (e: Exception) {
-                errors += "${source.name}: ${e.message ?: "error de descarga"}"
+            } catch (_: Exception) {
+                // Do not write source names, URLs, credentials or server responses to logs.
+                failedSources++
             }
         }
 
@@ -82,8 +83,8 @@ class PlaylistRefreshWorker(
 
         // Never replace a previously published channel lineup with an empty result.
         if (merged.isEmpty()) {
-            if (errors.isNotEmpty()) {
-                android.util.Log.w("PlaylistRefreshWorker", errors.joinToString(" | "))
+            if (failedSources > 0) {
+                android.util.Log.w("PlaylistRefreshWorker", "Falló la descarga de una o más fuentes privadas.")
                 return Result.retry()
             }
             return Result.success()
@@ -91,10 +92,10 @@ class PlaylistRefreshWorker(
 
         return try {
             val published = IptvChannelStore.sync(applicationContext, merged, preserveExistingChannels = true)
-            val summary = if (errors.isEmpty()) {
+            val summary = if (failedSources == 0) {
                 "Actualización automática correcta: $published canales."
             } else {
-                "Actualización parcial: $published canales. " + errors.joinToString(" | ")
+                "Actualización parcial: $published canales. Fuentes con error: $failedSources."
             }
             applicationContext.getSharedPreferences("iptv_playlist_refresh", Context.MODE_PRIVATE)
                 .edit()
