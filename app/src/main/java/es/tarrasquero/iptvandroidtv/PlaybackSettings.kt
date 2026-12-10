@@ -55,7 +55,7 @@ object PlaybackLog {
     fun add(context: Context, level: String, tag: String, message: String) {
         val safeMessage = redactPrivateData(message)
         val p = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-        val old = p.getString(KEY, "").orEmpty()
+        val old = redactPrivateData(p.getString(KEY, "").orEmpty())
         val stamp = java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss", java.util.Locale.getDefault())
             .format(java.util.Date())
         val lines = (old.lines().filter { it.isNotBlank() } + "$stamp [$level] $tag: $safeMessage")
@@ -64,7 +64,7 @@ object PlaybackLog {
     }
 
     fun read(context: Context): String =
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY, "").orEmpty()
+        redactPrivateData(context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY, "").orEmpty())
 
     fun clear(context: Context) {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().remove(KEY).apply()
