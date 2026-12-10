@@ -124,14 +124,14 @@ class IptvTvInputService : TvInputService() {
 
             val trackBuilder = player.trackSelectionParameters.buildUpon()
             when (settings.preferredVideo) {
-                "h264" -> trackBuilder.setPreferredVideoMimeTypes(listOf(MimeTypes.VIDEO_H264))
-                "hevc" -> trackBuilder.setPreferredVideoMimeTypes(listOf(MimeTypes.VIDEO_H265))
-                else -> trackBuilder.setPreferredVideoMimeTypes(emptyList())
+                "h264" -> trackBuilder.setPreferredVideoMimeType(MimeTypes.VIDEO_H264)
+                "hevc" -> trackBuilder.setPreferredVideoMimeType(MimeTypes.VIDEO_H265)
+                else -> trackBuilder.setPreferredVideoMimeType("")
             }
             when (settings.preferredAudio) {
-                "aac" -> trackBuilder.setPreferredAudioMimeTypes(listOf(MimeTypes.AUDIO_AAC))
-                "ac3" -> trackBuilder.setPreferredAudioMimeTypes(listOf(MimeTypes.AUDIO_AC3))
-                else -> trackBuilder.setPreferredAudioMimeTypes(emptyList())
+                "aac" -> trackBuilder.setPreferredAudioMimeType(MimeTypes.AUDIO_AAC)
+                "ac3" -> trackBuilder.setPreferredAudioMimeType(MimeTypes.AUDIO_AC3)
+                else -> trackBuilder.setPreferredAudioMimeType("")
             }
             player.trackSelectionParameters = trackBuilder.build()
             player.setMediaItem(item)
