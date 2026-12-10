@@ -46,6 +46,11 @@ private fun PlaybackSettingsScreen() {
         ) {
             Text("Configuración del reproductor", style = MaterialTheme.typography.headlineMedium)
             Text("Motor: AndroidX Media3 / ExoPlayer", style = MaterialTheme.typography.bodyMedium)
+            InfoTip(
+                title = "Información del reproductor",
+                message = "Los iconos ⓘ abren explicaciones manejables con el mando. Si hay una incidencia, «Ver diagnóstico» muestra los datos técnicos y permite copiarlos.",
+                diagnostic = "Motor: AndroidX Media3 / ExoPlayer\\nRegistro: PlaybackLog\\nLos datos detallados aparecen aquí cuando el motor registra una incidencia."
+            )
 
             Text("Búfer", style = MaterialTheme.typography.titleLarge)
             Text("Ajusta el tiempo de precarga. Un búfer mayor puede ayudar con conexiones inestables, pero tarda más en iniciar.")
@@ -107,6 +112,11 @@ private fun PlaybackSettingsScreen() {
             )
 
             Text("Registro de reproducción", style = MaterialTheme.typography.titleLarge)
+            InfoTip(
+                title = "Cómo interpretar el registro",
+                message = "Este registro recoge los estados del reproductor y los errores que se producen al sintonizar o reproducir un canal. Actualízalo justo después de reproducir un canal que falle.",
+                diagnostic = logs.ifBlank { "Todavía no hay incidencias registradas." }
+            )
             Text("Se guardan estados del motor, sintonización, conexión de vídeo y errores de reproducción.")
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button(onClick = { logs = PlaybackLog.read(context) }) { Text("Actualizar") }
