@@ -63,6 +63,7 @@ jobs:
             app/build/outputs/apk/debug/SHA256SUMS.txt
           if-no-files-found: error
       - name: Publish validated APKs
+        if: github.event_name != 'pull_request'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: apk-${{ github.run_number }}
