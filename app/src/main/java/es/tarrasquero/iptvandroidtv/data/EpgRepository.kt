@@ -41,6 +41,16 @@ object EpgRepository {
     private const val PREFS = "iptv_epg_store"
     private const val SOURCES_KEY = "sources"
     private const val OVERRIDES_KEY = "channel_overrides"
+    private const val DEFAULT_EPG_URL = "https://raw.githubusercontent.com/davidmuma/EPG_dobleM/master/guiatv.xml"
+
+    /** Añade Doble M solo en la primera ejecución; respeta si el usuario vacía sus fuentes. */
+    fun ensureDefaultSource(context: Context): List<EpgSource> {
+        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        if (prefs.contains(SOURCES_KEY)) return loadSources(context)
+        val defaults = listOf(createUrlSource("Doble M EPG", DEFAULT_EPG_URL))
+        saveSources(context, defaults)
+        return defaults
+    }
     private val dateFormats = ThreadLocal.withInitial {
         listOf("yyyyMMddHHmmss Z", "yyyyMMddHHmm Z", "yyyyMMddHHmmss").map { pattern ->
             SimpleDateFormat(pattern, Locale.US).apply {
