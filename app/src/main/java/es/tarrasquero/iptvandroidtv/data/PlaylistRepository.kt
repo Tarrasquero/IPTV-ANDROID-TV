@@ -102,10 +102,10 @@ object PlaylistRepository {
                     val line = reader.readLine() ?: break
                     total += line.toByteArray(Charsets.UTF_8).size + 1
                     if (total > MAX_PLAYLIST_BYTES) throw IllegalStateException("Un archivo supera el límite de 12 MB")
-                    output.append(line).append('\\n')
+                    output.append(line).append('\n')
                 }
             }
-            return output.toString().removePrefix("\\uFEFF")
+            return output.toString().removePrefix("\uFEFF")
         } finally { connection.disconnect() }
     }
 
