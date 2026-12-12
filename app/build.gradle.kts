@@ -11,8 +11,8 @@ android {
         applicationId = "es.tarrasquero.iptvandroidtv"
         minSdk = 23
         targetSdk = 28
-        versionCode = 7
-        versionName = "0.7.0"
+        versionCode = 9
+        versionName = "0.9.0"
         ndk { abiFilters += listOf("armeabi-v7a") }
     }
     splits {
