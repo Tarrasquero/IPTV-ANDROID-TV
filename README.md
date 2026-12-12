@@ -25,3 +25,8 @@ Aplicación IPTV para Android TV, orientada a dispositivos ARMv7 como el Kaonmed
 
 ## Estado
 La compilación automática genera APK ARMv7 y universal. La compatibilidad real de reproducción y la integración EPG deben validarse en el Kaonmedia KSTB6130 con las fuentes IPTV/XMLTV concretas del usuario. La preferencia de códec orienta la selección de pistas; no instala códecs de software externos ni garantiza soporte de todos los formatos del dispositivo.
+
+
+### Catálogo de logotipos
+
+La resolución automática utiliza los metadatos públicos de [TDTChannels](https://github.com/LaQuay/TDTChannels) (licencia Apache-2.0) para canales de España y [IPTV-org](https://github.com/iptv-org) (Unlicense) como catálogo complementario. La aplicación descarga y conserva una copia local temporal; no remite las listas privadas ni sus identificadores a esos proyectos. El acceso a los ficheros alojados por TDTChannels está sujeto también a sus condiciones de servicio.
