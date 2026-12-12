@@ -80,8 +80,6 @@ object IptvEpgStore {
                     if (marker.startsWith(OWN_MARKER)) oldIds += cursor.getLong(idCol)
                 }
             }
-            oldIds.forEach { resolver.delete(TvContract.buildProgramUri(it), null, null) }
-
             val xmltvId = normalize(channel.tvgId.orEmpty())
             val channelNames = listOf(channel.name, channel.tvgName.orEmpty())
                 .asSequence().map(::normalize).filter { it.isNotBlank() }.toSet()
@@ -108,6 +106,10 @@ object IptvEpgStore {
                 return@forEachIndexed
             }
             matchedChannels++
+
+            // Solo sustituye la guía anterior cuando esta fuente sí aporta programación
+            // coincidente; así un XMLTV parcial o sin coincidencias no vacía la guía válida.
+            oldIds.forEach { resolver.delete(TvContract.buildProgramUri(it), null, null) }
 
             val values = matching.map { programme ->
                 ContentValues().apply {
