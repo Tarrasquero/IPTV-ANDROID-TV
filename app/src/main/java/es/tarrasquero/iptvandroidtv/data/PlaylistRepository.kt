@@ -81,7 +81,7 @@ object PlaylistRepository {
             }
         }
         if (channels.isEmpty()) throw IllegalStateException(
-            "No se encontraron listas compatibles. Se revisaron \${visited.size} páginas del servidor."
+            "No se encontraron listas compatibles. Se revisaron ${visited.size} páginas del servidor."
         )
         return mergeChannels(listOf(channels))
     }
@@ -94,7 +94,7 @@ object PlaylistRepository {
         }
         try {
             val code = connection.responseCode
-            if (code !in 200..299) throw IllegalStateException("HTTP \$code al consultar el servidor")
+            if (code !in 200..299) throw IllegalStateException("HTTP $code al consultar el servidor")
             val output = StringBuilder()
             var total = 0
             connection.inputStream.bufferedReader(Charsets.UTF_8).use { reader ->
@@ -140,7 +140,7 @@ object PlaylistRepository {
         val titles = Regex("(?im)^Title(\\d+)\\s*=\\s*(.+)$").findAll(text).associate { it.groupValues[1] to it.groupValues[2].trim() }
         return Regex("(?im)^File(\\d+)\\s*=\\s*(.+)$").findAll(text).map { match ->
             val index = match.groupValues[1]
-            TvChannel(titles[index]?.ifBlank { null } ?: "Canal \$index", match.groupValues[2].trim())
+            TvChannel(titles[index]?.ifBlank { null } ?: "Canal $index", match.groupValues[2].trim())
         }.toList()
     }
 
@@ -150,27 +150,27 @@ object PlaylistRepository {
             val location = Regex("(?is)<location[^>]*>(.*?)</location>").find(block)?.groupValues?.get(1)
                 ?.replace("&amp;", "&")?.replace("&quot;", "\\"")?.trim() ?: return@mapIndexedNotNull null
             val title = Regex("(?is)<title[^>]*>(.*?)</title>").find(block)?.groupValues?.get(1)
-                ?.replace("&amp;", "&")?.trim().orEmpty().ifBlank { "Canal \${index + 1}" }
+                ?.replace("&amp;", "&")?.trim().orEmpty().ifBlank { "Canal ${index + 1}" }
             TvChannel(title, location)
         }.toList()
 
     private fun parseAsx(text: String): List<TvChannel> =
         Regex("(?is)<ref\\b[^>]*href\\s*=\\s*[\\"']([^\\"']+)[\\"'][^>]*>").findAll(text)
-            .mapIndexed { index, match -> TvChannel("Canal \${index + 1}", match.groupValues[1]) }.toList()
+            .mapIndexed { index, match -> TvChannel("Canal ${index + 1}", match.groupValues[1]) }.toList()
 
     private fun parseTextUrls(text: String): List<TvChannel> =
         text.lineSequence().map { it.trim() }
             .filter { it.startsWith("http://", true) || it.startsWith("https://", true) }
-            .mapIndexed { index, url -> TvChannel("Canal \${index + 1}", url) }.toList()
+            .mapIndexed { index, url -> TvChannel("Canal ${index + 1}", url) }.toList()
 
     private fun parseJson(text: String): List<TvChannel> {
         val array = runCatching { JSONArray(text) }.getOrNull() ?: return emptyList()
         return (0 until array.length()).mapNotNull { i ->
             when (val item = array.opt(i)) {
-                is String -> TvChannel("Canal \${i + 1}", item)
+                is String -> TvChannel("Canal ${i + 1}", item)
                 is JSONObject -> {
                     val url = item.optString("url").ifBlank { item.optString("stream") }
-                    if (url.isBlank()) null else TvChannel(item.optString("name").ifBlank { "Canal \${i + 1}" }, url,
+                    if (url.isBlank()) null else TvChannel(item.optString("name").ifBlank { "Canal ${i + 1}" }, url,
                         item.optString("tvg-id").ifBlank { null }, logo = item.optString("logo").ifBlank { null })
                 }
                 else -> null
