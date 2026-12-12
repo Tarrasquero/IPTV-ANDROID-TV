@@ -63,6 +63,7 @@ import es.tarrasquero.iptvandroidtv.tv.IptvEpgStore
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        PlaylistRepository.ensureDefaultSource(this)
         PlaylistRefreshScheduler.ensureScheduled(this)
         setContent { IptvTheme { IptvHome() } }
     }
