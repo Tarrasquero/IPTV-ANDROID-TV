@@ -102,14 +102,25 @@ jobs:
             echo "Paquete: es.tarrasquero.iptvandroidtv · versión 0.11.0 · ARMv7"
             echo "Certificado SHA-256: 79:0C:EE:A3:74:9E:7E:A0:63:4D:BE:DE:C1:60:D9:F8:4D:40:01:53:8B:C7:4B:E0:18:D2:67:36:43:5C:62:B7"
           } >> "$GITHUB_STEP_SUMMARY"
-      - name: Upload validated APKs
+      - name: Upload signed release APKs
+        if: env.SIGNING_READY == 'true'
         uses: actions/upload-artifact@v4
         with:
-          name: IPTV-Android-TV-Android11-ARMv7-${{ env.APK_VARIANT }}${{ env.SIGNING_READY == 'true' && '' || '-VALIDATION-ONLY' }}
+          name: IPTV-Android-TV-Android11-ARMv7-RELEASE
           path: |
-            app/build/outputs/apk/${{ env.APK_VARIANT }}/app-armeabi-v7a-${{ env.APK_VARIANT }}.apk
-            app/build/outputs/apk/${{ env.APK_VARIANT }}/app-universal-${{ env.APK_VARIANT }}.apk
-            app/build/outputs/apk/${{ env.APK_VARIANT }}/SHA256SUMS.txt
+            app/build/outputs/apk/release/app-armeabi-v7a-release.apk
+            app/build/outputs/apk/release/app-universal-release.apk
+            app/build/outputs/apk/release/SHA256SUMS.txt
+          if-no-files-found: error
+      - name: Upload debug validation APKs (not for installation)
+        if: env.SIGNING_READY != 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: IPTV-Android-TV-Android11-ARMv7-DEBUG-VALIDATION-ONLY
+          path: |
+            app/build/outputs/apk/debug/app-armeabi-v7a-debug.apk
+            app/build/outputs/apk/debug/app-universal-debug.apk
+            app/build/outputs/apk/debug/SHA256SUMS.txt
           if-no-files-found: error
       - name: Publish validated APKs
         if: github.event_name != 'pull_request' && env.SIGNING_READY == 'true'
