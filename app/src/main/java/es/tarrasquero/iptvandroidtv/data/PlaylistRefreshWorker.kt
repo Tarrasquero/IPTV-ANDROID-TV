@@ -69,7 +69,7 @@ class PlaylistRefreshWorker(
 
         sources.forEach { source ->
             try {
-                groups += PlaylistRepository.downloadChannels(source, settings)
+                groups += PlaylistRepository.downloadChannels(source, settings, applicationContext)
             } catch (_: Exception) {
                 // Do not write source names, URLs, credentials or server responses to logs.
                 failedSources++
