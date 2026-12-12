@@ -107,7 +107,7 @@ private fun IptvHome() {
                     channelCount = merged.size
                     status = "Importados ${imported.size} canales desde la comprobación manual y añadidos a Live Channels. Esta importación manual no sustituye la descarga normal de la fuente."
                     Thread {
-                        try { IptvChannelStore.sync(context, merged) } catch (_: Exception) { }
+                        try { IptvChannelStore.sync(context, merged, preserveExistingChannels = true) } catch (_: Exception) { }
                     }.start()
                 } catch (e: Exception) {
                     status = "No se pudo importar el contenido M3U: ${e.message ?: "error de lectura"}"
