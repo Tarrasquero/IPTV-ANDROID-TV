@@ -97,8 +97,10 @@ object PlaylistRepository {
             if (depth >= MAX_CRAWL_DEPTH) continue
             extractLinks(body).forEach { href ->
                 val child = runCatching { URL(candidate, href) }.getOrNull() ?: return@forEach
+                val rootPort = if (root.port >= 0) root.port else if (root.protocol == "https") 443 else 80
+                val childPort = if (child.port >= 0) child.port else if (child.protocol == "https") 443 else 80
                 if (child.protocol != root.protocol || !child.host.equals(root.host, true) ||
-                    child.port != root.port || !child.path.startsWith(rootPath)) return@forEach
+                    childPort != rootPort || !child.path.startsWith(rootPath)) return@forEach
                 val extension = child.path.substringAfterLast('.', "").lowercase()
                 if (extension in playlistExtensions || child.path.endsWith("/")) queue.add(child to depth + 1)
             }
@@ -187,7 +189,7 @@ object PlaylistRepository {
     }
 
     private fun parseAnyPlaylist(text: String, sourceUrl: URL, settings: es.tarrasquero.iptvandroidtv.PlaybackSettings): List<TvChannel> {
-        val content = text.removePrefix("\\uFEFF").trim()
+        val content = text.removePrefix("\uFEFF").trim()
         val ext = sourceUrl.path.substringAfterLast('.', "").lowercase()
         val parsed = when {
             content.startsWith("#EXTM3U", true) -> M3uParser.parse(content)
