@@ -64,6 +64,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         PlaylistRepository.ensureDefaultSource(this)
+        EpgRepository.ensureDefaultSource(this)
         PlaylistRefreshScheduler.ensureScheduled(this)
         setContent { IptvTheme { IptvHome() } }
     }
