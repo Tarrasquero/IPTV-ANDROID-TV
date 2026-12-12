@@ -134,7 +134,7 @@ object PlaylistRepository {
                 if (hash.isNullOrBlank()) channel else {
                     val builder = Uri.parse(settings.aceStreamProxy.trimEnd('/') + "/ace/getstream")
                         .buildUpon().appendQueryParameter("infohash", hash)
-                    uri.getQueryParameter("pid")?.takeIf { it.isNotBlank() }?.let {
+                    uri?.getQueryParameter("pid")?.takeIf { it.isNotBlank() }?.let {
                         builder.appendQueryParameter("pid", it)
                     }
                     val newUrl = builder.build().toString()
