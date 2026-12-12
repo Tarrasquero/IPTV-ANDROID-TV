@@ -11,110 +11,193 @@ object PlaylistRepository {
     private const val PREFS = "iptv_playlist_store"
     private const val SOURCES_KEY = "sources"
     private const val MAX_PLAYLIST_BYTES = 12 * 1024 * 1024
+    private const val MAX_CRAWL_PAGES = 80
+    private const val MAX_CRAWL_DEPTH = 5
+    private const val DEFAULT_SOURCE_URL = "http://100.100.122.18:8090/"
+    private val playlistExtensions = setOf("m3u", "m3u8", "pls", "xspf", "asx", "wpl", "txt", "json")
+
+    fun ensureDefaultSource(context: Context): List<PlaylistSource> {
+        val current = loadSources(context)
+        if (current.isNotEmpty()) return current
+        return listOf(createSource("Servidor IPTV (búsqueda automática)", DEFAULT_SOURCE_URL)).also { saveSources(context, it) }
+    }
 
     fun loadSources(context: Context): List<PlaylistSource> {
-        val raw = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-            .getString(SOURCES_KEY, null) ?: return emptyList()
+        val raw = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(SOURCES_KEY, null) ?: return emptyList()
         return try {
             val array = JSONArray(raw)
             (0 until array.length()).mapNotNull { index ->
                 val item = array.optJSONObject(index) ?: return@mapNotNull null
-                PlaylistSource(
-                    id = item.optString("id"),
-                    name = item.optString("name"),
-                    url = item.optString("url"),
-                    enabled = item.optBoolean("enabled", true)
-                ).takeIf { it.id.isNotBlank() && it.url.isNotBlank() }
+                PlaylistSource(item.optString("id"), item.optString("name"), item.optString("url"),
+                    item.optBoolean("enabled", true)).takeIf { it.id.isNotBlank() && it.url.isNotBlank() }
             }
-        } catch (_: Exception) {
-            emptyList()
-        }
+        } catch (_: Exception) { emptyList() }
     }
 
     fun saveSources(context: Context, sources: List<PlaylistSource>) {
         val array = JSONArray()
         sources.forEach { source ->
             array.put(JSONObject().apply {
-                put("id", source.id)
-                put("name", source.name)
-                put("url", source.url)
-                put("enabled", source.enabled)
+                put("id", source.id); put("name", source.name); put("url", source.url); put("enabled", source.enabled)
             })
         }
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-            .edit()
-            .putString(SOURCES_KEY, array.toString())
-            .apply()
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(SOURCES_KEY, array.toString()).apply()
     }
 
-    fun createSource(name: String, url: String): PlaylistSource =
-        PlaylistSource(
-            id = UUID.randomUUID().toString(),
-            name = name.trim().ifBlank { "Lista IPTV" },
-            url = url.trim(),
-            enabled = true
-        )
+    fun createSource(name: String, url: String) = PlaylistSource(
+        UUID.randomUUID().toString(), name.trim().ifBlank { "Lista IPTV" }, url.trim(), true
+    )
 
     @Throws(Exception::class)
-    fun downloadChannels(source: PlaylistSource, settings: es.tarrasquero.iptvandroidtv.PlaybackSettings = es.tarrasquero.iptvandroidtv.PlaybackSettings()): List<TvChannel> {
-        val parsedUrl = URL(source.url)
-        require(parsedUrl.protocol == "http" || parsedUrl.protocol == "https") {
-            "La dirección debe comenzar por http:// o https://"
-        }
+    fun downloadChannels(
+        source: PlaylistSource,
+        settings: es.tarrasquero.iptvandroidtv.PlaybackSettings = es.tarrasquero.iptvandroidtv.PlaybackSettings()
+    ): List<TvChannel> {
+        val root = URL(source.url)
+        require(root.protocol == "http" || root.protocol == "https") { "La dirección debe comenzar por http:// o https://" }
+        val rootPath = root.path.ifBlank { "/" }.let { if (it.endsWith("/")) it else it.substringBeforeLast("/", "") + "/" }
+        val queue = ArrayDeque<Pair<URL, Int>>()
+        val visited = linkedSetOf<String>()
+        val channels = mutableListOf<TvChannel>()
+        queue.add(root to 0)
 
-        val connection = (parsedUrl.openConnection() as HttpURLConnection).apply {
-            connectTimeout = 15000
-            readTimeout = 20000
-            requestMethod = "GET"
-            setRequestProperty("User-Agent", "IPTV-Android-TV/0.1")
-            instanceFollowRedirects = true
+        while (queue.isNotEmpty() && visited.size < MAX_CRAWL_PAGES) {
+            val (candidate, depth) = queue.removeFirst()
+            val normalized = candidate.toExternalForm().substringBefore("#")
+            if (!visited.add(normalized)) continue
+            val body = fetchText(candidate)
+            val parsed = parseAnyPlaylist(body, candidate, settings)
+            if (parsed.isNotEmpty()) {
+                channels.addAll(parsed)
+                continue
+            }
+            if (depth >= MAX_CRAWL_DEPTH) continue
+            extractLinks(body).forEach { href ->
+                val child = runCatching { URL(candidate, href) }.getOrNull() ?: return@forEach
+                if (child.protocol != root.protocol || !child.host.equals(root.host, true) ||
+                    child.port != root.port || !child.path.startsWith(rootPath)) return@forEach
+                val extension = child.path.substringAfterLast('.', "").lowercase()
+                if (extension in playlistExtensions || child.path.endsWith("/")) queue.add(child to depth + 1)
+            }
         }
+        if (channels.isEmpty()) throw IllegalStateException(
+            "No se encontraron listas compatibles. Se revisaron \${visited.size} páginas del servidor."
+        )
+        return mergeChannels(listOf(channels))
+    }
 
+    private fun fetchText(url: URL): String {
+        val connection = (url.openConnection() as HttpURLConnection).apply {
+            connectTimeout = 12000; readTimeout = 18000; requestMethod = "GET"; instanceFollowRedirects = true
+            setRequestProperty("User-Agent", "IPTV-Android-TV/0.11")
+            setRequestProperty("Accept", "text/*,application/xml,application/json,*/*")
+        }
         try {
             val code = connection.responseCode
-            if (code !in 200..299) {
-                throw IllegalStateException("El servidor respondió con HTTP $code")
-            }
-
-            val text = connection.inputStream.bufferedReader(Charsets.UTF_8).use { reader ->
-                val output = StringBuilder()
-                var total = 0
+            if (code !in 200..299) throw IllegalStateException("HTTP \$code al consultar el servidor")
+            val output = StringBuilder()
+            var total = 0
+            connection.inputStream.bufferedReader(Charsets.UTF_8).use { reader ->
                 while (true) {
                     val line = reader.readLine() ?: break
-                    total += line.length
-                    if (total > MAX_PLAYLIST_BYTES) {
-                        throw IllegalStateException("La lista supera el límite de tamaño permitido")
-                    }
-                    output.append(line).append('\n')
+                    total += line.toByteArray(Charsets.UTF_8).size + 1
+                    if (total > MAX_PLAYLIST_BYTES) throw IllegalStateException("Un archivo supera el límite de 12 MB")
+                    output.append(line).append('\\n')
                 }
-                output.toString().removePrefix("\uFEFF")
             }
+            return output.toString().removePrefix("\\uFEFF")
+        } finally { connection.disconnect() }
+    }
 
-            return parsePlaylistText(text, settings)
-        } finally {
-            connection.disconnect()
+    private fun parseAnyPlaylist(text: String, sourceUrl: URL, settings: es.tarrasquero.iptvandroidtv.PlaybackSettings): List<TvChannel> {
+        val content = text.removePrefix("\\uFEFF").trim()
+        val ext = sourceUrl.path.substringAfterLast('.', "").lowercase()
+        val parsed = when {
+            content.startsWith("#EXTM3U", true) -> M3uParser.parse(content)
+            ext == "pls" || content.contains("[playlist]", true) -> parsePls(content)
+            ext == "xspf" || (content.contains("<playlist", true) && content.contains("<track", true)) -> parseXspf(content)
+            ext == "asx" || ext == "wpl" -> parseAsx(content)
+            ext == "json" -> parseJson(content)
+            ext == "txt" || (content.lines().any { it.trim().startsWith("http", true) } && !content.contains("<html", true)) -> parseTextUrls(content)
+            else -> emptyList()
         }
+        return parsed.map { channel ->
+            val absolute = if (channel.url.startsWith("acestream:", true) || channel.url.startsWith("ace:", true) ||
+                channel.url.startsWith("http://", true) || channel.url.startsWith("https://", true)) channel.url
+            else runCatching { URL(sourceUrl, channel.url).toString() }.getOrDefault(channel.url)
+            channel.copy(url = AceStreamUrl.resolve(absolute, settings))
+        }.filter { it.url.isNotBlank() }
     }
 
     fun parsePlaylistText(text: String, settings: es.tarrasquero.iptvandroidtv.PlaybackSettings = es.tarrasquero.iptvandroidtv.PlaybackSettings()): List<TvChannel> {
-        require(text.toByteArray(Charsets.UTF_8).size <= MAX_PLAYLIST_BYTES) {
-            "La lista supera el límite de tamaño permitido"
-        }
-        require(text.contains("#EXTM3U", ignoreCase = true)) {
-            "La dirección no parece contener una lista M3U válida"
-        }
-        return M3uParser.parse(text.removePrefix("\uFEFF")).map { channel ->
-            channel.copy(url = AceStreamUrl.resolve(channel.url, settings))
+        require(text.toByteArray(Charsets.UTF_8).size <= MAX_PLAYLIST_BYTES) { "La lista supera el límite de tamaño permitido" }
+        val result = parseAnyPlaylist(text, URL("http://localhost/playlist.m3u"), settings)
+        require(result.isNotEmpty()) { "El contenido no parece una lista IPTV compatible" }
+        return result
+    }
+
+    private fun parsePls(text: String): List<TvChannel> {
+        val titles = Regex("(?im)^Title(\\d+)\\s*=\\s*(.+)$").findAll(text).associate { it.groupValues[1] to it.groupValues[2].trim() }
+        return Regex("(?im)^File(\\d+)\\s*=\\s*(.+)$").findAll(text).map { match ->
+            val index = match.groupValues[1]
+            TvChannel(titles[index]?.ifBlank { null } ?: "Canal \$index", match.groupValues[2].trim())
+        }.toList()
+    }
+
+    private fun parseXspf(text: String): List<TvChannel> =
+        Regex("(?is)<track\\b[^>]*>(.*?)</track>").findAll(text).mapIndexedNotNull { index, match ->
+            val block = match.groupValues[1]
+            val location = Regex("(?is)<location[^>]*>(.*?)</location>").find(block)?.groupValues?.get(1)
+                ?.replace("&amp;", "&")?.replace("&quot;", "\\"")?.trim() ?: return@mapIndexedNotNull null
+            val title = Regex("(?is)<title[^>]*>(.*?)</title>").find(block)?.groupValues?.get(1)
+                ?.replace("&amp;", "&")?.trim().orEmpty().ifBlank { "Canal \${index + 1}" }
+            TvChannel(title, location)
+        }.toList()
+
+    private fun parseAsx(text: String): List<TvChannel> =
+        Regex("(?is)<ref\\b[^>]*href\\s*=\\s*[\\"']([^\\"']+)[\\"'][^>]*>").findAll(text)
+            .mapIndexed { index, match -> TvChannel("Canal \${index + 1}", match.groupValues[1]) }.toList()
+
+    private fun parseTextUrls(text: String): List<TvChannel> =
+        text.lineSequence().map { it.trim() }
+            .filter { it.startsWith("http://", true) || it.startsWith("https://", true) }
+            .mapIndexed { index, url -> TvChannel("Canal \${index + 1}", url) }.toList()
+
+    private fun parseJson(text: String): List<TvChannel> {
+        val array = runCatching { JSONArray(text) }.getOrNull() ?: return emptyList()
+        return (0 until array.length()).mapNotNull { i ->
+            when (val item = array.opt(i)) {
+                is String -> TvChannel("Canal \${i + 1}", item)
+                is JSONObject -> {
+                    val url = item.optString("url").ifBlank { item.optString("stream") }
+                    if (url.isBlank()) null else TvChannel(item.optString("name").ifBlank { "Canal \${i + 1}" }, url,
+                        item.optString("tvg-id").ifBlank { null }, logo = item.optString("logo").ifBlank { null })
+                }
+                else -> null
+            }
         }
     }
 
-    // A stream URL identifies a channel entry across merged playlists. Keep the first
-    // occurrence and preserve its metadata; same-name channels with different URLs remain.
+    private fun extractLinks(html: String): List<String> =
+        Regex("(?is)href\\s*=\\s*[\\"']([^\\"']+)[\\"']").findAll(html)
+            .map { it.groupValues[1].trim().replace("&amp;", "&") }
+            .filter { it.isNotBlank() && !it.startsWith("#") && !it.startsWith("javascript:", true) }.toList()
+
     fun mergeChannels(channelGroups: List<List<TvChannel>>): List<TvChannel> {
-        val seenUrls = mutableSetOf<String>()
-        return channelGroups.flatten().filter { channel ->
-            val key = channel.url.trim()
-            key.isNotBlank() && seenUrls.add(key)
+        val result = linkedMapOf<String, TvChannel>()
+        channelGroups.flatten().forEach { channel ->
+            val key = AceStreamUrl.identityKey(channel.url)
+            if (key.isNotBlank()) {
+                val current = result[key]
+                if (current == null || preferChannel(channel, current)) result[key] = channel
+            }
         }
+        return result.values.toList()
+    }
+
+    private fun preferChannel(candidate: TvChannel, current: TvChannel): Boolean {
+        return AceStreamUrl.infoHash(candidate.url) != null &&
+            AceStreamUrl.infoHash(current.url) != null &&
+            candidate.url.contains("100.100.122.18") && !current.url.contains("100.100.122.18")
     }
 }
