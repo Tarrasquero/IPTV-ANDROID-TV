@@ -238,10 +238,9 @@ object PlaylistRepository {
         }.toList()
 
     private fun parseAsx(text: String): List<TvChannel> {
-        val doubleQuoted = Regex("(?is)<ref\\b[^>]*href\\s*=\\s*\"([^\"]+)\"").findAll(text)
-        val singleQuoted = Regex("(?is)<ref\\b[^>]*href\\s*=\\s*'([^']+)'").findAll(text)
-        return (doubleQuoted.map { it.groupValues[1] } + singleQuoted.map { it.groupValues[1] })
-            .mapIndexed { index, url -> TvChannel("Canal " + (index + 1), url) }.toList()
+        val refs = Regex("""(?is)<ref\\b[^>]*href\\s*=\\s*["']([^"']+)["']""").findAll(text).map { it.groupValues[1] }
+        val media = Regex("""(?is)<media\\b[^>]*src\\s*=\\s*["']([^"']+)["']""").findAll(text).map { it.groupValues[1] }
+        return (refs + media).distinct().mapIndexed { index, url -> TvChannel("Canal " + (index + 1), url) }.toList()
     }
 
     private fun parseTextUrls(text: String): List<TvChannel> =
