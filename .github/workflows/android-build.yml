@@ -13,6 +13,11 @@ permissions:
 jobs:
   assemble:
     runs-on: ubuntu-latest
+    env:
+      IPTV_KEYSTORE_BASE64: ${{ secrets.IPTV_KEYSTORE_BASE64 }}
+      IPTV_KEYSTORE_PASSWORD: ${{ secrets.IPTV_KEYSTORE_PASSWORD }}
+      IPTV_KEY_ALIAS: ${{ secrets.IPTV_KEY_ALIAS }}
+      IPTV_KEY_PASSWORD: ${{ secrets.IPTV_KEY_PASSWORD }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -29,15 +34,33 @@ jobs:
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
-      - name: Build ARMv7 and universal APKs
+      - name: Select signing mode
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ -n "$IPTV_KEYSTORE_BASE64" && -n "$IPTV_KEYSTORE_PASSWORD" && -n "$IPTV_KEY_ALIAS" && -n "$IPTV_KEY_PASSWORD" ]]; then
+            echo "SIGNING_READY=true" >> "$GITHUB_ENV"
+            echo "APK_VARIANT=release" >> "$GITHUB_ENV"
+            echo "IPTV_KEYSTORE_PATH=$RUNNER_TEMP/iptv-release.jks" >> "$GITHUB_ENV"
+            echo "$IPTV_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/iptv-release.jks"
+          else
+            echo "SIGNING_READY=false" >> "$GITHUB_ENV"
+            echo "APK_VARIANT=debug" >> "$GITHUB_ENV"
+            echo "No persistent signing key configured: building DEBUG APKs (not suitable for seamless updates)."
+          fi
+      - name: Build signed release APKs
+        if: env.SIGNING_READY == 'true'
+        run: gradle clean assembleRelease
+      - name: Build debug APKs (temporary fallback)
+        if: env.SIGNING_READY != 'true'
         run: gradle clean assembleDebug
       - name: Validate APKs for Android 11 ARMv7
         shell: bash
         run: |
           set -euo pipefail
-          APK_DIR="app/build/outputs/apk/debug"
-          ARM_APK="$APK_DIR/app-armeabi-v7a-debug.apk"
-          UNIVERSAL_APK="$APK_DIR/app-universal-debug.apk"
+          APK_DIR="app/build/outputs/apk/$APK_VARIANT"
+          ARM_APK="$APK_DIR/app-armeabi-v7a-$APK_VARIANT.apk"
+          UNIVERSAL_APK="$APK_DIR/app-universal-$APK_VARIANT.apk"
           test -s "$ARM_APK"
           test -s "$UNIVERSAL_APK"
           BUILD_TOOLS="$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -n 1)"
@@ -50,26 +73,27 @@ jobs:
             grep -q "package: name='es.tarrasquero.iptvandroidtv'" /tmp/badging.txt
             grep -q "sdkVersion:'23'" /tmp/badging.txt
             grep -q "targetSdkVersion:'28'" /tmp/badging.txt
+            grep -q "versionCode:'11'" /tmp/badging.txt
           done
           "$BUILD_TOOLS/aapt" dump badging "$ARM_APK" | grep -q "native-code: 'armeabi-v7a'"
           sha256sum "$ARM_APK" "$UNIVERSAL_APK" | tee "$APK_DIR/SHA256SUMS.txt"
       - name: Upload validated APKs
         uses: actions/upload-artifact@v4
         with:
-          name: IPTV-Android-TV-Android11-ARMv7
+          name: IPTV-Android-TV-Android11-ARMv7-${{ env.APK_VARIANT }}
           path: |
-            app/build/outputs/apk/debug/app-armeabi-v7a-debug.apk
-            app/build/outputs/apk/debug/app-universal-debug.apk
-            app/build/outputs/apk/debug/SHA256SUMS.txt
+            app/build/outputs/apk/${{ env.APK_VARIANT }}/app-armeabi-v7a-${{ env.APK_VARIANT }}.apk
+            app/build/outputs/apk/${{ env.APK_VARIANT }}/app-universal-${{ env.APK_VARIANT }}.apk
+            app/build/outputs/apk/${{ env.APK_VARIANT }}/SHA256SUMS.txt
           if-no-files-found: error
       - name: Publish validated APKs
         if: github.event_name != 'pull_request'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: apk-${{ github.run_number }}
-          name: IPTV Android TV - Android 11 ARMv7 - compilación ${{ github.run_number }}
+          name: IPTV Android TV - Android 11 ARMv7 - compilación ${{ github.run_number }} (${{ env.APK_VARIANT }})
           files: |
-            app/build/outputs/apk/debug/app-armeabi-v7a-debug.apk
-            app/build/outputs/apk/debug/app-universal-debug.apk
-            app/build/outputs/apk/debug/SHA256SUMS.txt
+            app/build/outputs/apk/${{ env.APK_VARIANT }}/app-armeabi-v7a-${{ env.APK_VARIANT }}.apk
+            app/build/outputs/apk/${{ env.APK_VARIANT }}/app-universal-${{ env.APK_VARIANT }}.apk
+            app/build/outputs/apk/${{ env.APK_VARIANT }}/SHA256SUMS.txt
           make_latest: true
