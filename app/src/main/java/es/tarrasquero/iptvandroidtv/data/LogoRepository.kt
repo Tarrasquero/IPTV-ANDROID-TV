@@ -13,7 +13,7 @@ import java.util.Locale
  * La resolución se hace íntegramente en el dispositivo: no se envían nombres,
  * tvg-id, URL ni ningún otro dato de las listas privadas a terceros.
  *
- * Prioridad: logo de la lista > catálogo español TDTChannels > IPTV-org.
+ * Prioridad: logo de la lista > picons Doble M (incluye canales premium/deportivos) > TDTChannels > IPTV-org.
  */
 object LogoRepository {
     private const val CATALOG_TTL_MS = 7L * 24L * 60L * 60L * 1000L
@@ -25,28 +25,31 @@ object LogoRepository {
     fun enrichMissingLogos(context: Context, channels: List<TvChannel>): List<TvChannel> {
         if (channels.none { it.logo.isNullOrBlank() }) return channels
 
-        // Los catálogos son independientes: si uno falla se sigue usando el otro.
-        val spanishCatalog = try {
-            loadSpanishCatalog(context)
-        } catch (_: Exception) {
-            SpanishLogoIndex()
-        }
-        val iptvOrgCatalog = try {
-            loadIptvOrgCatalog(context)
-        } catch (_: Exception) {
-            IptvOrgLogoIndex()
-        }
-
-        return channels.map { channel ->
+        // Primero el catálogo Doble M: incluye canales españoles de pago y deportivos.
+        val picons = try { loadDobleMPicons(context) } catch (_: Exception) { emptyMap() }
+        val withPicons = channels.map { channel ->
             if (!channel.logo.isNullOrBlank()) return@map channel
+            val candidates = sequenceOf(channel.tvgId, channel.tvgName, channel.name)
+                .filterNotNull()
+                .flatMap { piconNameCandidates(it).asSequence() }
+                .distinct()
+            val logo = candidates.mapNotNull { picons[it] }.firstOrNull()
+            if (logo.isNullOrBlank()) channel else channel.copy(logo = logo)
+        }
+        if (withPicons.none { it.logo.isNullOrBlank() }) return withPicons
 
+        // Respaldo: catálogo español TDTChannels y catálogo internacional IPTV-org.
+        val spanishCatalog = try { loadSpanishCatalog(context) } catch (_: Exception) { SpanishLogoIndex() }
+        val iptvOrgCatalog = try { loadIptvOrgCatalog(context) } catch (_: Exception) { IptvOrgLogoIndex() }
+
+        return withPicons.map { channel ->
+            if (!channel.logo.isNullOrBlank()) return@map channel
             val tvgId = channel.tvgId?.trim().orEmpty()
             val names = sequenceOf(channel.tvgName, channel.name)
                 .map { normalize(it.orEmpty()) }
                 .filter { it.isNotBlank() }
                 .distinct()
                 .toList()
-
             val spanishLogo = spanishCatalog.byTvgId[tvgId]
                 ?: names.firstNotNullOfOrNull { spanishCatalog.uniqueByName[it] }
             val iptvOrgId = tvgId.takeIf { it.isNotBlank() && iptvOrgCatalog.logosByChannel.containsKey(it) }
@@ -54,9 +57,35 @@ object LogoRepository {
                     .mapNotNull { iptvOrgCatalog.uniqueIdByName[it] }
                     .firstOrNull { iptvOrgCatalog.logosByChannel.containsKey(it) }
             val logo = spanishLogo ?: iptvOrgId?.let { iptvOrgCatalog.logosByChannel[it] }
-
             if (logo.isNullOrBlank()) channel else channel.copy(logo = logo)
         }
+    }
+
+    private fun loadDobleMPicons(context: Context): Map<String, String> {
+        val root = context.assets.open("spanish_picons_doblem.json").bufferedReader(Charsets.UTF_8).use {
+            JSONObject(it.readText())
+        }
+        val entries = root.optJSONObject("logos") ?: JSONObject()
+        return buildMap {
+            entries.keys().forEach { name ->
+                val url = entries.optString(name).trim()
+                if (url.startsWith("https://")) putIfAbsent(normalize(name), url)
+            }
+        }
+    }
+
+    private fun piconNameCandidates(value: String): List<String> {
+        val key = normalize(value)
+        if (key.isBlank()) return emptyList()
+        val qualityRemoved = key
+            .replace(Regex("\\b(hd|uhd|4k|hdr|sd|fhd|1080p|720p|50fps|hevc|h265)\\b"), " ")
+            .replace(Regex("\\s+"), " ")
+            .trim()
+        val barRemoved = qualityRemoved
+            .replace(Regex("\\bbar\\b"), " ")
+            .replace(Regex("\\s+"), " ")
+            .trim()
+        return listOf(key, qualityRemoved, barRemoved).filter { it.isNotBlank() }.distinct()
     }
 
     private data class SpanishLogoIndex(
