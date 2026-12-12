@@ -52,7 +52,14 @@ object EpgRepository {
 
     fun loadSources(context: Context): List<EpgSource> {
         val raw = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-            .getString(SOURCES_KEY, null) ?: return emptyList()
+            .getString(SOURCES_KEY, null) ?: return listOf(
+                EpgSource(
+                    id = "default-doblem-epg",
+                    name = "EPG Doble M",
+                    location = "https://raw.githubusercontent.com/davidmuma/EPG_dobleM/master/guiatv.xml",
+                    isLocal = false
+                )
+            )
         return try {
             val array = JSONArray(raw)
             (0 until array.length()).mapNotNull { i ->
