@@ -6,6 +6,7 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.media.tv.TvContract
 import android.media.tv.TvInputManager
+import es.tarrasquero.iptvandroidtv.data.AceStreamUrl
 import es.tarrasquero.iptvandroidtv.data.TvChannel
 import java.net.HttpURLConnection
 import java.net.URL
@@ -40,10 +41,13 @@ object IptvChannelStore {
                 val storedValue = cursor.getBlob(dataColumn)?.toString(Charsets.UTF_8).orEmpty()
                 val streamUrl = storedValue.substringBefore(DUPLICATE_MARKER).trim()
                 if (streamUrl.isBlank()) continue
-                if (existing.containsKey(streamUrl)) {
+                // AceStream links with the same infohash are the same channel even
+                // when the engine IP changes. Keep one provider row for that identity.
+                val identity = AceStreamUrl.identityKey(streamUrl)
+                if (existing.containsKey(identity)) {
                     duplicateChannelIds += id
                 } else {
-                    existing[streamUrl] = id
+                    existing[identity] = id
                 }
             }
         }
@@ -54,11 +58,13 @@ object IptvChannelStore {
             if (id > 0L) resolver.delete(TvContract.buildChannelUri(id), null, null)
         }
 
-        val uniqueChannels = channels.filter { it.url.isNotBlank() }.distinctBy { it.url.trim() }
+        val uniqueChannels = channels.filter { it.url.isNotBlank() }
+            .distinctBy { AceStreamUrl.identityKey(it.url.trim()) }
         val retained = mutableSetOf<String>()
         uniqueChannels.forEachIndexed { index, channel ->
             val streamUrl = channel.url.trim()
-            retained.add(streamUrl)
+            val identity = AceStreamUrl.identityKey(streamUrl)
+            retained.add(identity)
             val values = ContentValues().apply {
                 put(TvContract.Channels.COLUMN_INPUT_ID, inputInfo.id)
                 put(TvContract.Channels.COLUMN_DISPLAY_NAME, channel.name)
@@ -68,24 +74,24 @@ object IptvChannelStore {
                 // Store only the real URL; no synthetic duplicate suffix is needed.
                 put(TvContract.Channels.COLUMN_INTERNAL_PROVIDER_DATA, streamUrl.toByteArray(Charsets.UTF_8))
             }
-            val channelId = existing[streamUrl] ?: run {
+            val channelId = existing[identity] ?: run {
                 val inserted = resolver.insert(TvContract.Channels.CONTENT_URI, values)
                     ?: throw IllegalStateException("Android TV no devolvió la URI del canal: ${channel.name}")
                 inserted.lastPathSegment?.toLongOrNull()
                     ?: throw IllegalStateException("Android TV devolvió un identificador de canal no válido")
             }
-            if (existing[streamUrl] != null) {
+            if (existing[identity] != null) {
                 resolver.update(TvContract.buildChannelUri(channelId), values, null, null)
             } else {
-                existing[streamUrl] = channelId
+                existing[identity] = channelId
             }
             channel.logo?.trim()?.takeIf { it.startsWith("http://", true) || it.startsWith("https://", true) }
                 ?.let { saveLogo(context, channelId, it) }
         }
 
         if (!preserveExistingChannels) {
-            existing.forEach { (url, id) ->
-                if (url !in retained && id > 0L) {
+            existing.forEach { (identity, id) ->
+                if (identity !in retained && id > 0L) {
                     resolver.delete(TvContract.buildChannelUri(id), null, null)
                 }
             }
