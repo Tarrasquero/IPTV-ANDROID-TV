@@ -11,9 +11,18 @@ android {
         applicationId = "es.tarrasquero.iptvandroidtv"
         minSdk = 23
         targetSdk = 28
-        versionCode = 10
-        versionName = "0.10.0"
+        versionCode = 11
+        versionName = "0.11.0"
         ndk { abiFilters += listOf("armeabi-v7a") }
+    }
+    signingConfigs {
+        create("release") {
+            val keystorePath = System.getenv("IPTV_KEYSTORE_PATH")
+            if (!keystorePath.isNullOrBlank()) storeFile = file(keystorePath)
+            storePassword = System.getenv("IPTV_KEYSTORE_PASSWORD")
+            keyAlias = System.getenv("IPTV_KEY_ALIAS")
+            keyPassword = System.getenv("IPTV_KEY_PASSWORD")
+        }
     }
     splits {
         abi {
@@ -27,6 +36,11 @@ android {
         getByName("debug") {
             isMinifyEnabled = false
             isShrinkResources = false
+        }
+        getByName("release") {
+            isMinifyEnabled = false
+            isShrinkResources = false
+            signingConfig = signingConfigs.getByName("release")
         }
     }
     buildFeatures { compose = true }
