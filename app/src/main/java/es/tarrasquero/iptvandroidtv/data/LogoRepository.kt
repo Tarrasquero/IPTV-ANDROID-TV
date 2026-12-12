@@ -158,7 +158,7 @@ object LogoRepository {
     private fun loadObjectCatalog(context: Context, fileName: String, url: String): String =
         loadCatalog(context, fileName, url) { JSONObject(it) }
 
-    private fun loadCatalog(context: Context, fileName: String, url: String, validate: (String) -> Any): String {
+    private fun loadCatalog(context: Context, fileName: String, url: String, validate: (String) -> Unit): String {
         val directory = context.filesDir.resolve("logo-catalog").apply { mkdirs() }
         val file = directory.resolve(fileName)
         if (file.exists() && System.currentTimeMillis() - file.lastModified() < CATALOG_TTL_MS) {
