@@ -110,17 +110,22 @@ object EpgRepository {
     fun saveOverride(context: Context, url: String, override: ChannelOverride) {
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val json = try { JSONObject(prefs.getString(OVERRIDES_KEY, "{}")) } catch (_: Exception) { JSONObject() }
-        json.put(url, JSONObject().apply {
+        val value = JSONObject().apply {
             put("name", override.name)
             put("tvgId", override.tvgId)
-        })
+        }
+        json.put(url, value)
+        json.put(AceStreamUrl.identityKey(url), value)
         prefs.edit().putString(OVERRIDES_KEY, json.toString()).apply()
     }
 
     fun applyOverrides(context: Context, channels: List<TvChannel>): List<TvChannel> {
         val overrides = loadOverrides(context)
         return channels.map { channel ->
-            val custom = overrides[channel.url] ?: return@map channel
+            val identity = AceStreamUrl.identityKey(channel.url)
+            val custom = overrides[channel.url] ?: overrides[identity]
+                ?: overrides.entries.firstOrNull { AceStreamUrl.identityKey(it.key) == identity }?.value
+                ?: return@map channel
             channel.copy(
                 name = custom.name.ifBlank { channel.name },
                 tvgId = custom.tvgId.ifBlank { channel.tvgId }
