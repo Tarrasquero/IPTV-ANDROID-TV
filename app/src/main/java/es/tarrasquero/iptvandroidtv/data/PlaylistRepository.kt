@@ -125,7 +125,7 @@ object PlaylistRepository {
         return channels.map { channel ->
             val uri = runCatching { Uri.parse(channel.url) }.getOrNull()
             val isAceEndpoint = uri?.path?.contains("/ace/getstream", ignoreCase = true) == true ||
-                uri?.scheme?.lowercase() in setOf("acestream", "ace", "infohash")
+                uri?.scheme?.lowercase()?.let { it in setOf("acestream", "ace", "infohash") } == true
             val contentId = if (isAceEndpoint) uri?.getQueryParameter("id") else null
             if (contentId.isNullOrBlank() || !Regex("^[a-fA-F0-9]{40}$").matches(contentId)) {
                 channel
