@@ -50,28 +50,41 @@ object EpgRepository {
         }
     }
 
+    private val defaultDobleMEpg = EpgSource(
+        id = "default-doblem-epg",
+        name = "EPG Doble M",
+        location = "https://raw.githubusercontent.com/davidmuma/EPG_dobleM/master/guiatv.xml",
+        isLocal = false
+    )
+
     fun loadSources(context: Context): List<EpgSource> {
         val raw = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-            .getString(SOURCES_KEY, null) ?: return listOf(
-                EpgSource(
-                    id = "default-doblem-epg",
-                    name = "EPG Doble M",
-                    location = "https://raw.githubusercontent.com/davidmuma/EPG_dobleM/master/guiatv.xml",
-                    isLocal = false
-                )
-            )
-        return try {
-            val array = JSONArray(raw)
-            (0 until array.length()).mapNotNull { i ->
-                val item = array.optJSONObject(i) ?: return@mapNotNull null
-                EpgSource(
-                    item.optString("id"),
-                    item.optString("name"),
-                    item.optString("location"),
-                    item.optBoolean("local")
-                ).takeIf { it.id.isNotBlank() && it.location.isNotBlank() }
+            .getString(SOURCES_KEY, null)
+        val stored = if (raw.isNullOrBlank()) {
+            emptyList()
+        } else {
+            try {
+                val array = JSONArray(raw)
+                (0 until array.length()).mapNotNull { i ->
+                    val item = array.optJSONObject(i) ?: return@mapNotNull null
+                    EpgSource(
+                        item.optString("id"),
+                        item.optString("name"),
+                        item.optString("location"),
+                        item.optBoolean("local")
+                    ).takeIf { it.id.isNotBlank() && it.location.isNotBlank() }
+                }
+            } catch (_: Exception) {
+                emptyList()
             }
-        } catch (_: Exception) { emptyList() }
+        }
+
+        // Migra instalaciones existentes también: no sobrescribe fuentes XMLTV del usuario.
+        return if (stored.any { it.location.equals(defaultDobleMEpg.location, ignoreCase = true) }) {
+            stored
+        } else {
+            listOf(defaultDobleMEpg) + stored
+        }
     }
 
     fun saveSources(context: Context, sources: List<EpgSource>) {
