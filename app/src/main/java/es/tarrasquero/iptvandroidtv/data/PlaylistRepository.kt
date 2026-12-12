@@ -148,7 +148,7 @@ object PlaylistRepository {
         Regex("(?is)<track\\b[^>]*>(.*?)</track>").findAll(text).mapIndexedNotNull { index, match ->
             val block = match.groupValues[1]
             val location = Regex("(?is)<location[^>]*>(.*?)</location>").find(block)?.groupValues?.get(1)
-                ?.replace("&amp;", "&")?.replace("&quot;", "\\"")?.trim() ?: return@mapIndexedNotNull null
+                ?.replace("&amp;", "&")?.replace("&quot;", "\"")?.trim() ?: return@mapIndexedNotNull null
             val title = Regex("(?is)<title[^>]*>(.*?)</title>").find(block)?.groupValues?.get(1)
                 ?.replace("&amp;", "&")?.trim().orEmpty().ifBlank { "Canal ${index + 1}" }
             TvChannel(title, location)
