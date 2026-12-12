@@ -69,7 +69,8 @@ object PlaylistRepository {
     @Throws(Exception::class)
     fun downloadChannels(
         source: PlaylistSource,
-        settings: es.tarrasquero.iptvandroidtv.PlaybackSettings = es.tarrasquero.iptvandroidtv.PlaybackSettings()
+        settings: es.tarrasquero.iptvandroidtv.PlaybackSettings = es.tarrasquero.iptvandroidtv.PlaybackSettings(),
+        context: Context? = null
     ): List<TvChannel> {
         val root = URL(source.url)
         require(root.protocol == "http" || root.protocol == "https") { "La dirección debe comenzar por http:// o https://" }
@@ -108,7 +109,7 @@ object PlaylistRepository {
         if (channels.isEmpty()) throw IllegalStateException(
             "No se encontraron listas compatibles. Se revisaron ${visited.size} páginas del servidor."
         )
-        return mergeChannels(listOf(resolveContentIds(channels, settings)))
+        return mergeChannels(listOf(resolveContentIds(channels, settings, context)))
     }
 
     /**
@@ -117,7 +118,8 @@ object PlaylistRepository {
      */
     private fun resolveContentIds(
         channels: List<TvChannel>,
-        settings: es.tarrasquero.iptvandroidtv.PlaybackSettings
+        settings: es.tarrasquero.iptvandroidtv.PlaybackSettings,
+        context: Context?
     ): List<TvChannel> {
         val cache = mutableMapOf<String, String?>()
         return channels.map { channel ->
@@ -133,7 +135,9 @@ object PlaylistRepository {
                     uri.getQueryParameter("pid")?.takeIf { it.isNotBlank() }?.let {
                         builder.appendQueryParameter("pid", it)
                     }
-                    channel.copy(url = builder.build().toString())
+                    val newUrl = builder.build().toString()
+                    if (context != null) EpgRepository.migrateOverride(context, channel.url, newUrl)
+                    channel.copy(url = newUrl)
                 }
             }
         }
