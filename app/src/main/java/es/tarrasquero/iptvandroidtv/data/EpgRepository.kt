@@ -119,6 +119,21 @@ object EpgRepository {
         prefs.edit().putString(OVERRIDES_KEY, json.toString()).apply()
     }
 
+    fun migrateOverride(context: Context, oldUrl: String, newUrl: String) {
+        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val json = try { JSONObject(prefs.getString(OVERRIDES_KEY, "{}")) } catch (_: Exception) { JSONObject() }
+        val oldIdentity = AceStreamUrl.identityKey(oldUrl)
+        val override = json.optJSONObject(oldUrl) ?: json.optJSONObject(oldIdentity)
+            ?: json.keys().asSequence().mapNotNull { key ->
+                if (AceStreamUrl.identityKey(key) == oldIdentity) json.optJSONObject(key) else null
+            }.firstOrNull()
+        if (override != null) {
+            json.put(newUrl, override)
+            json.put(AceStreamUrl.identityKey(newUrl), override)
+            prefs.edit().putString(OVERRIDES_KEY, json.toString()).apply()
+        }
+    }
+
     fun applyOverrides(context: Context, channels: List<TvChannel>): List<TvChannel> {
         val overrides = loadOverrides(context)
         return channels.map { channel ->
