@@ -233,9 +233,12 @@ object PlaylistRepository {
             TvChannel(title, location)
         }.toList()
 
-    private fun parseAsx(text: String): List<TvChannel> =
-        Regex("(?is)<ref\\b[^>]*href\\s*=\\s*[\\"']([^\\"']+)[\\"'][^>]*>").findAll(text)
-            .mapIndexed { index, match -> TvChannel("Canal ${index + 1}", match.groupValues[1]) }.toList()
+    private fun parseAsx(text: String): List<TvChannel> {
+        val doubleQuoted = Regex("(?is)<ref\\b[^>]*href\\s*=\\s*\"([^\"]+)\"").findAll(text)
+        val singleQuoted = Regex("(?is)<ref\\b[^>]*href\\s*=\\s*'([^']+)'").findAll(text)
+        return (doubleQuoted.map { it.groupValues[1] } + singleQuoted.map { it.groupValues[1] })
+            .mapIndexed { index, url -> TvChannel("Canal " + (index + 1), url) }.toList()
+    }
 
     private fun parseTextUrls(text: String): List<TvChannel> =
         text.lineSequence().map { it.trim() }
@@ -257,10 +260,12 @@ object PlaylistRepository {
         }
     }
 
-    private fun extractLinks(html: String): List<String> =
-        Regex("(?is)href\\s*=\\s*[\\"']([^\\"']+)[\\"']").findAll(html)
-            .map { it.groupValues[1].trim().replace("&amp;", "&") }
+    private fun extractLinks(html: String): List<String> {
+        val doubleQuoted = Regex("(?is)href\\s*=\\s*\"([^\"]+)\"").findAll(html).map { it.groupValues[1] }
+        val singleQuoted = Regex("(?is)href\\s*=\\s*'([^']+)'").findAll(html).map { it.groupValues[1] }
+        return (doubleQuoted + singleQuoted).map { it.trim().replace("&amp;", "&") }
             .filter { it.isNotBlank() && !it.startsWith("#") && !it.startsWith("javascript:", true) }.toList()
+    }
 
     fun mergeChannels(channelGroups: List<List<TvChannel>>): List<TvChannel> {
         val result = linkedMapOf<String, TvChannel>()
