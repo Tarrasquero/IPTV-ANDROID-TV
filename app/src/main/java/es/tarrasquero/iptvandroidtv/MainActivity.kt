@@ -53,6 +53,7 @@ import es.tarrasquero.iptvandroidtv.data.ChannelOverride
 import es.tarrasquero.iptvandroidtv.data.EpgRepository
 import es.tarrasquero.iptvandroidtv.data.EpgSource
 import es.tarrasquero.iptvandroidtv.data.PlaylistRepository
+import es.tarrasquero.iptvandroidtv.data.LogoRepository
 import es.tarrasquero.iptvandroidtv.data.PlaylistSource
 import es.tarrasquero.iptvandroidtv.data.TvChannel
 import es.tarrasquero.iptvandroidtv.tv.IptvChannelStore
@@ -134,7 +135,9 @@ private fun IptvHome() {
                 try { groups += PlaylistRepository.downloadChannels(source, PlaybackSettings.load(context)) }
                 catch (e: Exception) { errors += "${source.name}: ${e.message ?: "error de descarga"}" }
             }
-            val merged = EpgRepository.applyOverrides(context, PlaylistRepository.mergeChannels(groups))
+            val imported = EpgRepository.applyOverrides(context, PlaylistRepository.mergeChannels(groups))
+            val merged = LogoRepository.enrichMissingLogos(context, imported)
+            val logosAdded = merged.count { it.logo != null } - imported.count { it.logo != null }
             var published = 0
             if (merged.isNotEmpty()) {
                 try { published = IptvChannelStore.sync(context, merged) }
@@ -145,8 +148,8 @@ private fun IptvHome() {
                 channels.addAll(merged)
                 channelCount = merged.size
                 loading = false
-                status = if (errors.isEmpty()) "Actualizados: $published canales publicados en Live Channels."
-                    else "Importados ${merged.size}; publicados $published. ${errors.joinToString(" | ")}"
+                status = if (errors.isEmpty()) "Actualizados: $published canales publicados en Live Channels. Logotipos automáticos añadidos: $logosAdded."
+                    else "Importados ${merged.size}; publicados $published. Logotipos automáticos añadidos: $logosAdded. ${errors.joinToString(" | ")}"
             }
         }.start()
     }
