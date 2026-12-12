@@ -61,7 +61,7 @@ import es.tarrasquero.iptvandroidtv.tv.IptvEpgStore
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        setContent { MaterialTheme { IptvHome() } }
+        setContent { IptvTheme { IptvHome() } }
     }
 }
 
@@ -214,7 +214,7 @@ private fun IptvHome() {
         }
     }
 
-    Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+    Surface(modifier = Modifier.fillMaxSize().woodBackdrop(), color = androidx.compose.ui.graphics.Color.Transparent) {
         Column(
             modifier = Modifier.fillMaxSize().padding(horizontal = 24.dp, vertical = 20.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)

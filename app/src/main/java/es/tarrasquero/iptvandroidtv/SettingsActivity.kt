@@ -24,7 +24,7 @@ import androidx.compose.ui.unit.dp
 class SettingsActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        setContent { MaterialTheme { PlaybackSettingsScreen() } }
+        setContent { IptvTheme { PlaybackSettingsScreen() } }
     }
 }
 
@@ -39,7 +39,7 @@ private fun PlaybackSettingsScreen() {
         PlaybackSettings.save(context, next)
     }
 
-    Surface(Modifier.fillMaxSize()) {
+    Surface(Modifier.fillMaxSize().woodBackdrop(), color = androidx.compose.ui.graphics.Color.Transparent) {
         Column(
             Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
