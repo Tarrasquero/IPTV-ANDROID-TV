@@ -83,9 +83,9 @@ class IptvTvInputService : TvInputService() {
                 }
 
                 override fun onPlayerError(error: PlaybackException) {
-                    val detail = "Error ${error.errorCodeName} (${error.errorCode}): ${error.message}"
+                    val detail = "Error ${error.errorCodeName} (${error.errorCode})"
                     PlaybackLog.add(this@IptvTvInputService, "ERROR", TAG, detail)
-                    android.util.Log.e(TAG, detail, error)
+                    // Never send the exception or stream URL to logcat.
                     notifyVideoUnavailable(TvInputManager.VIDEO_UNAVAILABLE_REASON_UNKNOWN)
                 }
             })

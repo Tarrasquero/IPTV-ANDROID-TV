@@ -6,6 +6,9 @@ Aplicación IPTV para Android TV, orientada a dispositivos ARMv7 como el Kaonmed
 - Gestión de varias listas M3U/M3U8 por URL.
 - Descarga automática de logotipos: primero respeta `tvg-logo`, después consulta el catálogo español de TDTChannels (nacionales, autonómicos, locales y temáticos) y usa IPTV-org como respaldo.
 - Catálogos almacenados localmente durante siete días; coincidencia por `tvg-id` o nombre inequívoco. Las listas privadas nunca se envían a los catálogos.
+- Actualización automática de listas activas cada seis horas con conexión, además de actualización inmediata al añadir o modificar una fuente.
+- Si una fuente falla o devuelve una lista vacía, se conserva la parrilla anterior; los canales antiguos distintos no se eliminan durante la actualización.
+- Los registros ocultan URL, tokens y credenciales; se desactivan las copias de seguridad Android de los datos privados de la aplicación.
 - Fusión de canales y eliminación de URLs duplicadas.
 - Edición del nombre visible y del `tvg-id` por canal.
 - Fuentes XMLTV por URL o archivo local, incluyendo XMLTV comprimido en GZIP.

@@ -53,6 +53,7 @@ import es.tarrasquero.iptvandroidtv.data.ChannelOverride
 import es.tarrasquero.iptvandroidtv.data.EpgRepository
 import es.tarrasquero.iptvandroidtv.data.EpgSource
 import es.tarrasquero.iptvandroidtv.data.PlaylistRepository
+import es.tarrasquero.iptvandroidtv.data.PlaylistRefreshScheduler
 import es.tarrasquero.iptvandroidtv.data.LogoRepository
 import es.tarrasquero.iptvandroidtv.data.PlaylistSource
 import es.tarrasquero.iptvandroidtv.data.TvChannel
@@ -62,6 +63,7 @@ import es.tarrasquero.iptvandroidtv.tv.IptvEpgStore
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        PlaylistRefreshScheduler.ensureScheduled(this)
         setContent { IptvTheme { IptvHome() } }
     }
 }
@@ -105,7 +107,7 @@ private fun IptvHome() {
                     channelCount = merged.size
                     status = "Importados ${imported.size} canales desde la comprobación manual y añadidos a Live Channels. Esta importación manual no sustituye la descarga normal de la fuente."
                     Thread {
-                        try { IptvChannelStore.sync(context, merged) } catch (_: Exception) { }
+                        try { IptvChannelStore.sync(context, merged, preserveExistingChannels = true) } catch (_: Exception) { }
                     }.start()
                 } catch (e: Exception) {
                     status = "No se pudo importar el contenido M3U: ${e.message ?: "error de lectura"}"
@@ -115,41 +117,65 @@ private fun IptvHome() {
     }
     var epgStatus by remember { mutableStateOf("Añade una fuente XMLTV por URL o archivo local.") }
 
-    fun persistPlaylists() = PlaylistRepository.saveSources(context, sources)
+    fun persistPlaylists() {
+        PlaylistRepository.saveSources(context, sources)
+        if (sources.any { it.enabled }) PlaylistRefreshScheduler.requestImmediate(context)
+    }
     fun persistEpg() = EpgRepository.saveSources(context, epgSources)
 
     fun refreshPlaylists() {
         val active = sources.filter { it.enabled }
         if (active.isEmpty()) {
-            status = "No hay listas activadas."
-            channelCount = 0
-            channels.clear()
+            status = "No hay listas activas. Se conserva la parrilla anterior."
             return
         }
         loading = true
         status = "Descargando ${active.size} lista(s)..."
+        val previousChannels = channels.toList()
         Thread {
             val groups = mutableListOf<List<TvChannel>>()
-            val errors = mutableListOf<String>()
+            var failedSources = 0
             active.forEach { source ->
-                try { groups += PlaylistRepository.downloadChannels(source, PlaybackSettings.load(context)) }
-                catch (e: Exception) { errors += "${source.name}: ${e.message ?: "error de descarga"}" }
+                try {
+                    groups += PlaylistRepository.downloadChannels(source, PlaybackSettings.load(context))
+                } catch (_: Exception) {
+                    failedSources++
+                }
             }
+
             val imported = EpgRepository.applyOverrides(context, PlaylistRepository.mergeChannels(groups))
-            val merged = LogoRepository.enrichMissingLogos(context, imported)
-            val logosAdded = merged.count { it.logo != null } - imported.count { it.logo != null }
+            val fresh = LogoRepository.enrichMissingLogos(context, imported)
+            val logosAdded = fresh.count { it.logo != null } - imported.count { it.logo != null }
+            // La actualización nunca descarta canales anteriores; la URL identifica duplicados.
+            val merged = PlaylistRepository.mergeChannels(listOf(fresh, previousChannels))
             var published = 0
-            if (merged.isNotEmpty()) {
-                try { published = IptvChannelStore.sync(context, merged) }
-                catch (e: Exception) { errors += "Live Channels: ${e.message ?: "error al publicar"}" }
+            var publishFailed = false
+            if (fresh.isNotEmpty()) {
+                try {
+                    published = IptvChannelStore.sync(context, merged, preserveExistingChannels = true)
+                } catch (_: Exception) {
+                    publishFailed = true
+                }
             }
+
             mainHandler.post {
-                channels.clear()
-                channels.addAll(merged)
-                channelCount = merged.size
                 loading = false
-                status = if (errors.isEmpty()) "Actualizados: $published canales publicados en Live Channels. Logotipos automáticos añadidos: $logosAdded."
-                    else "Importados ${merged.size}; publicados $published. Logotipos automáticos añadidos: $logosAdded. ${errors.joinToString(" | ")}"
+                if (merged.isNotEmpty() && !publishFailed) {
+                    channels.clear()
+                    channels.addAll(merged)
+                    channelCount = merged.size
+                }
+                status = when {
+                    publishFailed -> "No se pudieron publicar los canales. Se conserva la parrilla anterior."
+                    fresh.isEmpty() && failedSources > 0 ->
+                        "No se pudo descargar ninguna fuente ($failedSources errores). Se conserva la parrilla anterior."
+                    fresh.isEmpty() ->
+                        "La actualización no ha devuelto canales. Se conserva la parrilla anterior."
+                    failedSources > 0 ->
+                        "Actualización parcial: ${fresh.size} canales recibidos; ${failedSources} fuente(s) con error. Se conservan los canales anteriores. Logotipos añadidos: $logosAdded."
+                    else ->
+                        "Actualizados: $published canales disponibles en Live Channels. Logotipos automáticos añadidos: $logosAdded."
+                }
             }
         }.start()
     }
