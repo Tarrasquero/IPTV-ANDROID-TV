@@ -238,8 +238,8 @@ object PlaylistRepository {
         }.toList()
 
     private fun parseAsx(text: String): List<TvChannel> {
-        val refs = Regex("""(?is)<ref\\b[^>]*href\\s*=\\s*["']([^"']+)["']""").findAll(text).map { it.groupValues[1] }
-        val media = Regex("""(?is)<media\\b[^>]*src\\s*=\\s*["']([^"']+)["']""").findAll(text).map { it.groupValues[1] }
+        val refs = Regex("""(?is)<ref\b[^>]*href\s*=\s*["']([^"']+)["']""").findAll(text).map { it.groupValues[1] }
+        val media = Regex("""(?is)<media\b[^>]*src\s*=\s*["']([^"']+)["']""").findAll(text).map { it.groupValues[1] }
         return (refs + media).distinct().mapIndexed { index, url -> TvChannel("Canal " + (index + 1), url) }.toList()
     }
 
