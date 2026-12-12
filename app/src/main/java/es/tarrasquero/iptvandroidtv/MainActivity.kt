@@ -115,7 +115,7 @@ private fun IptvHome() {
             }
         }
     }
-    var epgStatus by remember { mutableStateOf("Añade una fuente XMLTV por URL o archivo local.") }
+    var epgStatus by remember { mutableStateOf("EPG Doble M está configurada por defecto. Pulsa «Actualizar EPG» para cargar la programación.") }
 
     fun persistPlaylists() {
         PlaylistRepository.saveSources(context, sources)
@@ -369,14 +369,16 @@ private fun IptvHome() {
                         items(epgSources, key = { it.id }) { source ->
                             Card(Modifier.fillMaxWidth()) {
                                 Column(Modifier.padding(12.dp)) {
-                                    Text(source.name, style = MaterialTheme.typography.titleMedium)
+                                    Text(source.name + if (source.id == "default-doblem-epg") " · Predeterminada" else "", style = MaterialTheme.typography.titleMedium)
                                     Text(if (source.isLocal) "Archivo local" else "URL XMLTV",
                                         style = MaterialTheme.typography.labelSmall)
                                     Text(source.location, style = MaterialTheme.typography.bodySmall, maxLines = 2)
                                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                                        TextButton(onClick = {
-                                            epgSources.removeAll { it.id == source.id }; persistEpg()
-                                        }) { Text("Eliminar") }
+                                        if (source.id != "default-doblem-epg") {
+                                            TextButton(onClick = {
+                                                epgSources.removeAll { it.id == source.id }; persistEpg()
+                                            }) { Text("Eliminar") }
+                                        }
                                     }
                                 }
                             }
