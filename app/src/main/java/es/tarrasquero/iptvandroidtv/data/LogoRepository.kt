@@ -91,7 +91,7 @@ object LogoRepository {
                     if (!isHttpUrl(logo)) continue
 
                     val epgId = item.optString("epg_id").trim()
-                    if (epgId.isNotBlank() && epgId != "null") byTvgId.putIfAbsent(epgId, logo)
+                    if (epgId.isNotBlank() && epgId != "null" && !byTvgId.containsKey(epgId)) byTvgId[epgId] = logo
 
                     val name = normalize(item.optString("name"))
                     if (name.isNotBlank()) names.getOrPut(name) { linkedSetOf() }.add(logo)
@@ -130,7 +130,7 @@ object LogoRepository {
             val format = item.optString("format").uppercase(Locale.ROOT)
             if (id.isBlank() || !isHttpUrl(imageUrl) || format == "SVG") continue
             if (format.isNotBlank() && format !in setOf("PNG", "JPEG", "JPG", "WEBP", "GIF", "APNG")) continue
-            logosByChannel.putIfAbsent(id, imageUrl)
+            if (!logosByChannel.containsKey(id)) logosByChannel[id] = imageUrl
         }
 
         val uniqueIds = idsByName.filterValues { it.size == 1 }.mapValues { it.value.first() }
