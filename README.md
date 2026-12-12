@@ -11,7 +11,7 @@ Aplicación IPTV para Android TV, orientada a dispositivos ARMv7 como el Kaonmed
 - Los registros ocultan URL, tokens y credenciales; se desactivan las copias de seguridad Android de los datos privados de la aplicación.
 - Fusión de canales y eliminación de URLs duplicadas.
 - Edición del nombre visible y del `tvg-id` por canal.
-- Fuentes XMLTV por URL o archivo local, incluyendo XMLTV comprimido en GZIP.
+- EPG Doble M configurada por defecto (`guiatv.xml`) y fuentes XMLTV adicionales por URL o archivo local, incluyendo XMLTV comprimido en GZIP.
 - Asociación EPG por `tvg-id` normalizado y nombres de canal declarados en XMLTV.
 - Publicación de canales y programación mediante Android TV Input Framework / Live Channels.
 - Reproducción integrada en el servicio TV Input con AndroidX Media3 / ExoPlayer.
@@ -32,4 +32,4 @@ La compilación automática genera APK ARMv7 y universal. La compatibilidad real
 
 ### Catálogo de logotipos
 
-La resolución automática utiliza los metadatos públicos de [TDTChannels](https://github.com/LaQuay/TDTChannels) (licencia Apache-2.0) para canales de España y [IPTV-org](https://github.com/iptv-org) (Unlicense) como catálogo complementario. La aplicación descarga y conserva una copia local temporal; no remite las listas privadas ni sus identificadores a esos proyectos. El acceso a los ficheros alojados por TDTChannels está sujeto también a sus condiciones de servicio.
+La resolución automática utiliza los metadatos públicos de [TDTChannels](https://github.com/LaQuay/TDTChannels) (licencia Apache-2.0) para canales de España y [IPTV-org](https://github.com/iptv-org) (Unlicense) como catálogo complementario. La aplicación descarga y conserva una copia local temporal; no remite las listas privadas ni sus identificadores a esos proyectos. Como fuente adicional de logotipos, el índice local incluye 1.022 picons disponibles de `davidmuma/picons_dobleM` y 423 correspondencias de nombres de canales de `EPG_dobleM`, cubriendo DAZN F1, DAZN MotoGP, DAZN LaLiga, M+ LaLiga, M+ Liga de Campeones, M+ Deportes, Eurosport y otras señales deportivas y de pago recogidas por esa guía. Los archivos de imagen se sirven desde el repositorio de origen; ese repositorio no declara una licencia explícita para los picons, cuyos derechos corresponden a sus titulares. El acceso a los ficheros alojados por TDTChannels está sujeto también a sus condiciones de servicio.
