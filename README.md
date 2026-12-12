@@ -4,6 +4,8 @@ Aplicación IPTV para Android TV, orientada a dispositivos ARMv7 como el Kaonmed
 
 ## Funciones
 - Gestión de varias listas M3U/M3U8 por URL.
+- Descarga automática de logotipos ausentes mediante el catálogo público de IPTV-org, con caché local de siete días y coincidencia segura por `tvg-id` o nombre único.
+- Los logotipos `tvg-logo` de las listas tienen prioridad; los datos de las listas privadas nunca se envían al catálogo.
 - Fusión de canales y eliminación de URLs duplicadas.
 - Edición del nombre visible y del `tvg-id` por canal.
 - Fuentes XMLTV por URL o archivo local, incluyendo XMLTV comprimido en GZIP.
