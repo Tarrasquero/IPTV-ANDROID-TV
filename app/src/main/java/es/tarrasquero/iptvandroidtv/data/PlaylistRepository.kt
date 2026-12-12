@@ -17,9 +17,26 @@ object PlaylistRepository {
     private val playlistExtensions = setOf("m3u", "m3u8", "pls", "xspf", "asx", "wpl", "txt", "json")
 
     fun ensureDefaultSource(context: Context): List<PlaylistSource> {
-        val current = loadSources(context)
-        if (current.isNotEmpty()) return current
-        return listOf(createSource("Servidor IPTV (búsqueda automática)", DEFAULT_SOURCE_URL)).also { saveSources(context, it) }
+        val current = loadSources(context).toMutableList()
+        val base = URL(DEFAULT_SOURCE_URL)
+        val matching = current.indexOfFirst { item ->
+            runCatching {
+                val url = URL(item.url)
+                url.host.equals(base.host, true) && url.port == base.port
+            }.getOrDefault(false)
+        }
+        if (matching >= 0) {
+            val existing = current[matching]
+            if (existing.url != DEFAULT_SOURCE_URL) {
+                current[matching] = existing.copy(url = DEFAULT_SOURCE_URL,
+                    name = existing.name.ifBlank { "Servidor IPTV (búsqueda automática)" })
+                saveSources(context, current)
+            }
+            return current
+        }
+        current.add(0, createSource("Servidor IPTV (búsqueda automática)", DEFAULT_SOURCE_URL))
+        saveSources(context, current)
+        return current
     }
 
     fun loadSources(context: Context): List<PlaylistSource> {
@@ -65,7 +82,12 @@ object PlaylistRepository {
             val (candidate, depth) = queue.removeFirst()
             val normalized = candidate.toExternalForm().substringBefore("#")
             if (!visited.add(normalized)) continue
-            val body = fetchText(candidate)
+            val body = try {
+                fetchText(candidate)
+            } catch (error: Exception) {
+                if (depth == 0) throw error
+                continue
+            }
             val parsed = parseAnyPlaylist(body, candidate, settings)
             if (parsed.isNotEmpty()) {
                 channels.addAll(parsed)
