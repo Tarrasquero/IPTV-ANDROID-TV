@@ -138,7 +138,7 @@ private fun IptvHome() {
             var failedSources = 0
             active.forEach { source ->
                 try {
-                    groups += PlaylistRepository.downloadChannels(source, PlaybackSettings.load(context))
+                    groups += PlaylistRepository.downloadChannels(source, PlaybackSettings.load(context), context)
                 } catch (_: Exception) {
                     failedSources++
                 }
