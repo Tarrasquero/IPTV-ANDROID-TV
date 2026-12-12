@@ -6,18 +6,31 @@ import es.tarrasquero.iptvandroidtv.PlaybackSettings
 /** Normaliza AceStream sin confundir infohash con Content ID (id). */
 object AceStreamUrl {
     private val hashPattern = Regex("^[a-fA-F0-9]{40}$")
-    fun infoHash(rawUrl: String): String? {
-        val uri = runCatching { Uri.parse(rawUrl.trim()) }.getOrNull() ?: return null
-        return uri.getQueryParameter("infohash")?.takeIf { hashPattern.matches(it) }?.lowercase()
+    private fun isAceUri(uri: Uri): Boolean {
+        val scheme = uri.scheme?.lowercase()
+        return scheme == "acestream" || scheme == "ace" || scheme == "infohash" ||
+            uri.path?.contains("/ace/getstream", ignoreCase = true) == true
     }
+
+    fun infoHash(rawUrl: String): String? {
+        val value = rawUrl.trim()
+        if (hashPattern.matches(value)) return value.lowercase()
+        val uri = runCatching { Uri.parse(value) }.getOrNull() ?: return null
+        if (!isAceUri(uri)) return null
+        return (uri.getQueryParameter("infohash")
+            ?: uri.host?.takeIf { uri.scheme?.lowercase() in setOf("acestream", "ace", "infohash") })
+            ?.takeIf { hashPattern.matches(it) }?.lowercase()
+    }
+
     fun identityKey(rawUrl: String): String {
         val value = rawUrl.trim()
-        val uri = runCatching { Uri.parse(value) }.getOrNull()
+        if (hashPattern.matches(value)) return "ace-infohash:${value.lowercase()}"
+        val uri = runCatching { Uri.parse(value) }.getOrNull() ?: return value
+        if (!isAceUri(uri)) return value
         val hash = infoHash(value)
         if (hash != null) return "ace-infohash:${hash}"
-        val id = uri?.getQueryParameter("id")
+        val id = uri.getQueryParameter("id")
         if (!id.isNullOrBlank()) return "ace-content:${id.lowercase()}"
-        if (hashPattern.matches(value)) return "ace-infohash:${value.lowercase()}"
         return value
     }
     fun resolve(rawUrl: String, settings: PlaybackSettings = PlaybackSettings()): String {
