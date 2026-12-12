@@ -223,7 +223,7 @@ object PlaylistRepository {
         val titles = Regex("(?im)^Title(\\d+)\\s*=\\s*(.+)$").findAll(text).associate { it.groupValues[1] to it.groupValues[2].trim() }
         return Regex("(?im)^File(\\d+)\\s*=\\s*(.+)$").findAll(text).map { match ->
             val index = match.groupValues[1]
-            TvChannel(titles[index]?.ifBlank { null } ?: "Canal $index", match.groupValues[2].trim())
+            TvChannel(titles[index]?.takeIf { it.isNotBlank() } ?: "Canal $index", match.groupValues[2].trim())
         }.toList()
     }
 
@@ -257,7 +257,7 @@ object PlaylistRepository {
                 is JSONObject -> {
                     val url = item.optString("url").ifBlank { item.optString("stream") }
                     if (url.isBlank()) null else TvChannel(item.optString("name").ifBlank { "Canal ${i + 1}" }, url,
-                        item.optString("tvg-id").ifBlank { null }, logo = item.optString("logo").ifBlank { null })
+                        item.optString("tvg-id").takeIf { it.isNotBlank() }, logo = item.optString("logo").takeIf { it.isNotBlank() })
                 }
                 else -> null
             }
