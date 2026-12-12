@@ -14,10 +14,10 @@ object AceStreamUrl {
         val value = rawUrl.trim()
         val uri = runCatching { Uri.parse(value) }.getOrNull()
         val hash = infoHash(value)
-        if (hash != null) return "ace-infohash:\${hash}"
+        if (hash != null) return "ace-infohash:${hash}"
         val id = uri?.getQueryParameter("id")
-        if (!id.isNullOrBlank()) return "ace-content:\${id.lowercase()}"
-        if (hashPattern.matches(value)) return "ace-infohash:\${value.lowercase()}"
+        if (!id.isNullOrBlank()) return "ace-content:${id.lowercase()}"
+        if (hashPattern.matches(value)) return "ace-infohash:${value.lowercase()}"
         return value
     }
     fun resolve(rawUrl: String, settings: PlaybackSettings = PlaybackSettings()): String {
@@ -34,7 +34,8 @@ object AceStreamUrl {
             "La dirección del motor AceStream debe comenzar por http:// o https://"
         }
         val hash = if (bareHash) value.lowercase() else
-            uri.getQueryParameter("infohash")?.takeIf { hashPattern.matches(it) }?.lowercase()
+            (uri.getQueryParameter("infohash") ?: if (isAceScheme) uri.host?.takeIf { hashPattern.matches(it) } else null)
+                ?.takeIf { hashPattern.matches(it) }?.lowercase()
         val contentId = uri.getQueryParameter("id")
             ?: if (isAceScheme) uri.host?.takeIf { hashPattern.matches(it) } else null
         require(hash != null || !contentId.isNullOrBlank()) { "Enlace AceStream no válido: falta infohash o Content ID." }
