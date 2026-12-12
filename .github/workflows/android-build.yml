@@ -80,7 +80,7 @@ jobs:
             grep -q "package: name='es.tarrasquero.iptvandroidtv'" /tmp/badging.txt
             grep -q "sdkVersion:'23'" /tmp/badging.txt
             grep -q "targetSdkVersion:'28'" /tmp/badging.txt
-            grep -Fq "versionCode='11'" /tmp/badging.txt
+            grep -Fq "versionCode='12'" /tmp/badging.txt
           done
           "$BUILD_TOOLS/aapt" dump badging "$ARM_APK" | grep -q "native-code: 'armeabi-v7a'"
           sha256sum "$ARM_APK" "$UNIVERSAL_APK" | tee "$APK_DIR/SHA256SUMS.txt"
@@ -99,7 +99,7 @@ jobs:
           {
             echo "## APK RELEASE firmado y validado"
             echo ""
-            echo "Paquete: es.tarrasquero.iptvandroidtv · versión 0.11.0 · ARMv7"
+            echo "Paquete: es.tarrasquero.iptvandroidtv · versión 0.12.0 · ARMv7"
             echo "Certificado SHA-256: 79:0C:EE:A3:74:9E:7E:A0:63:4D:BE:DE:C1:60:D9:F8:4D:40:01:53:8B:C7:4B:E0:18:D2:67:36:43:5C:62:B7"
           } >> "$GITHUB_STEP_SUMMARY"
       - name: Upload signed release APKs
