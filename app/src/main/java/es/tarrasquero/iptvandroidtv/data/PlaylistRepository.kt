@@ -1,6 +1,7 @@
 package es.tarrasquero.iptvandroidtv.data
 
 import android.content.Context
+import android.net.Uri
 import org.json.JSONArray
 import org.json.JSONObject
 import java.net.HttpURLConnection
@@ -105,7 +106,61 @@ object PlaylistRepository {
         if (channels.isEmpty()) throw IllegalStateException(
             "No se encontraron listas compatibles. Se revisaron ${visited.size} páginas del servidor."
         )
-        return mergeChannels(listOf(channels))
+        return mergeChannels(listOf(resolveContentIds(channels, settings)))
+    }
+
+    /**
+     * El endpoint antiguo usa id (Content ID). Preguntamos al motor por el infohash
+     * real y solo entonces lo convertimos al formato getstream?infohash=...
+     */
+    private fun resolveContentIds(
+        channels: List<TvChannel>,
+        settings: es.tarrasquero.iptvandroidtv.PlaybackSettings
+    ): List<TvChannel> {
+        val cache = mutableMapOf<String, String?>()
+        return channels.map { channel ->
+            val uri = runCatching { Uri.parse(channel.url) }.getOrNull()
+            val contentId = uri?.getQueryParameter("id")
+            if (contentId.isNullOrBlank() || !Regex("^[a-fA-F0-9]{40}$").matches(contentId)) {
+                channel
+            } else {
+                val hash = cache.getOrPut(contentId) { lookupInfoHash(contentId, settings.aceStreamProxy) }
+                if (hash.isNullOrBlank()) channel else {
+                    val builder = Uri.parse(settings.aceStreamProxy.trimEnd('/') + "/ace/getstream")
+                        .buildUpon().appendQueryParameter("infohash", hash)
+                    uri.getQueryParameter("pid")?.takeIf { it.isNotBlank() }?.let {
+                        builder.appendQueryParameter("pid", it)
+                    }
+                    channel.copy(url = builder.build().toString())
+                }
+            }
+        }
+    }
+
+    private fun lookupInfoHash(
+        contentId: String,
+        engineBase: String
+    ): String? {
+        val api = Uri.parse(engineBase.trimEnd('/') + "/server/api").buildUpon()
+            .appendQueryParameter("api_version", "3")
+            .appendQueryParameter("method", "get_media_files")
+            .appendQueryParameter("content_id", contentId)
+            .appendQueryParameter("mode", "brief")
+            .build().toString()
+        val connection = runCatching { URL(api).openConnection() as HttpURLConnection }.getOrNull() ?: return null
+        return try {
+            connection.connectTimeout = 2000
+            connection.readTimeout = 3000
+            connection.setRequestProperty("User-Agent", "IPTV-Android-TV/0.11")
+            if (connection.responseCode !in 200..299) return null
+            val body = connection.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+            JSONObject(body).optJSONObject("result")?.optString("infohash")
+                ?.takeIf { Regex("^[a-fA-F0-9]{40}$").matches(it) }?.lowercase()
+        } catch (_: Exception) {
+            null
+        } finally {
+            connection.disconnect()
+        }
     }
 
     private fun fetchText(url: URL): String {
