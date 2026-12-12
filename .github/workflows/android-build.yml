@@ -43,10 +43,12 @@ jobs:
             echo "APK_VARIANT=release" >> "$GITHUB_ENV"
             echo "IPTV_KEYSTORE_PATH=$RUNNER_TEMP/iptv-release.jks" >> "$GITHUB_ENV"
             echo "$IPTV_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/iptv-release.jks"
+            test -s "$RUNNER_TEMP/iptv-release.jks"
+            keytool -list -keystore "$RUNNER_TEMP/iptv-release.jks" -storepass "$IPTV_KEYSTORE_PASSWORD" -alias "$IPTV_KEY_ALIAS" >/dev/null
           else
             echo "SIGNING_READY=false" >> "$GITHUB_ENV"
             echo "APK_VARIANT=debug" >> "$GITHUB_ENV"
-            echo "No persistent signing key configured: building DEBUG APKs (not suitable for seamless updates)."
+            echo "No persistent signing key configured: building DEBUG APKs for validation only. No installable release will be published."
           fi
       - name: Build signed release APKs
         if: env.SIGNING_READY == 'true'
@@ -68,26 +70,49 @@ jobs:
             echo "Validating $APK"
             file "$APK"
             unzip -t "$APK"
-            "$BUILD_TOOLS/apksigner" verify --verbose --print-certs "$APK"
+            "$BUILD_TOOLS/apksigner" verify --verbose --print-certs "$APK" | tee /tmp/apksigner.txt
+            if [[ "$APK_VARIANT" == "release" ]]; then
+              CERT_SHA256="$(sed -n 's/.*Signer #1 certificate SHA-256 digest: //p' /tmp/apksigner.txt | head -n 1 | tr -d '[:space:]:' | tr '[:upper:]' '[:lower:]')"
+              EXPECTED_CERT_SHA256="790ceea3749e7ea0634dbedec160d9f84d4001538bc74be018d26736435c62b7"
+              test "$CERT_SHA256" = "$EXPECTED_CERT_SHA256"
+            fi
             "$BUILD_TOOLS/aapt" dump badging "$APK" | tee /tmp/badging.txt
             grep -q "package: name='es.tarrasquero.iptvandroidtv'" /tmp/badging.txt
             grep -q "sdkVersion:'23'" /tmp/badging.txt
             grep -q "targetSdkVersion:'28'" /tmp/badging.txt
-            grep -q "versionCode:'11'" /tmp/badging.txt
+            grep -Fq "versionCode='11'" /tmp/badging.txt
           done
           "$BUILD_TOOLS/aapt" dump badging "$ARM_APK" | grep -q "native-code: 'armeabi-v7a'"
           sha256sum "$ARM_APK" "$UNIVERSAL_APK" | tee "$APK_DIR/SHA256SUMS.txt"
+      - name: Record signing status
+        if: env.SIGNING_READY != 'true'
+        run: |
+          {
+            echo "## Validación completada: APK DEBUG"
+            echo ""
+            echo "El código y la arquitectura ARMv7 se han validado, pero faltan los secretos de firma permanente."
+            echo "Este artefacto es solo de diagnóstico: **no instalarlo** y no se publicará como versión."
+          } >> "$GITHUB_STEP_SUMMARY"
+      - name: Record release status
+        if: env.SIGNING_READY == 'true'
+        run: |
+          {
+            echo "## APK RELEASE firmado y validado"
+            echo ""
+            echo "Paquete: es.tarrasquero.iptvandroidtv · versión 0.11.0 · ARMv7"
+            echo "Certificado SHA-256: 79:0C:EE:A3:74:9E:7E:A0:63:4D:BE:DE:C1:60:D9:F8:4D:40:01:53:8B:C7:4B:E0:18:D2:67:36:43:5C:62:B7"
+          } >> "$GITHUB_STEP_SUMMARY"
       - name: Upload validated APKs
         uses: actions/upload-artifact@v4
         with:
-          name: IPTV-Android-TV-Android11-ARMv7-${{ env.APK_VARIANT }}
+          name: IPTV-Android-TV-Android11-ARMv7-${{ env.APK_VARIANT }}${{ env.SIGNING_READY == 'true' && '' || '-VALIDATION-ONLY' }}
           path: |
             app/build/outputs/apk/${{ env.APK_VARIANT }}/app-armeabi-v7a-${{ env.APK_VARIANT }}.apk
             app/build/outputs/apk/${{ env.APK_VARIANT }}/app-universal-${{ env.APK_VARIANT }}.apk
             app/build/outputs/apk/${{ env.APK_VARIANT }}/SHA256SUMS.txt
           if-no-files-found: error
       - name: Publish validated APKs
-        if: github.event_name != 'pull_request'
+        if: github.event_name != 'pull_request' && env.SIGNING_READY == 'true'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: apk-${{ github.run_number }}
